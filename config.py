@@ -5,7 +5,7 @@ from typing import Final
 # Display & Timing
 WINDOW_WIDTH: Final[int] = 1000
 WINDOW_HEIGHT: Final[int] = 600
-WINDOW_TITLE: Final[str] = "NEON PONG"
+WINDOW_TITLE: Final[str] = "Rebound"
 FPS: Final[int] = 60
 MAX_DT: Final[float] = 0.05  # Clamp dt (seconds) to avoid physics jumps on window drag
 
