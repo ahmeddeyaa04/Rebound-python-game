@@ -1,139 +1,133 @@
-import turtle
+"""Minimal runnable Step 1 entry point: core loop, 2P input, physics, and HUD."""
 
-# setting up the window
-window = turtle.Screen()
-window.title("Ping Pong Game")
-window.setup(width=1000, height=600)
-window.tracer(0) # setting delay for update drawings
-window.bgcolor(0,0,.11)
+import pygame
 
-### setting game objects
-# The ball
-ball = turtle.Turtle()
-ball.speed(0)    # Drawing speed (fastest)
-ball.shape("circle")
-ball.color("white")
-ball.shapesize(stretch_len=1,stretch_wid=1)  # scale factor (default: 20px*20px) 
-ball.goto(x=0, y=0)  #start position
-ball.penup()   # ball stop drawing lines while drawing
-ball_dx , ball_dy = -1 , 1
-ball_speed = .6
-
-# Center line
-center_line = turtle.Turtle()
-center_line.speed(0)
-center_line.shape("square") 
-center_line.color("white")
-center_line.shapesize(stretch_len=.1,stretch_wid=27)
-center_line.goto(x=0, y=0)
-center_line.penup()
-
-# Player 1
-player1= turtle.Turtle()
-player1.speed(0)
-player1.shape("square")
-player1.shapesize(stretch_len=1,stretch_wid=7)
-player1.color("blue")
-player1.penup()
-player1.goto(x=-450,y=0)
-
-# player 2 
-player2= turtle.Turtle()
-player2.speed(0)
-player2.shape("square")
-player2.shapesize(stretch_len=1,stretch_wid=7)
-player2.color("red")
-player2.penup()
-player2.goto(x=450,y=0)
+from config import (
+    COLOR_BG,
+    COLOR_NET,
+    COLOR_P1,
+    COLOR_P1_CORE,
+    COLOR_P2,
+    COLOR_P2_CORE,
+    COLOR_TEXT_DIM,
+    FPS,
+    MAX_DT,
+    NET_DASH_GAP,
+    NET_DASH_HEIGHT,
+    NET_WIDTH,
+    PADDLE_HEIGHT,
+    PADDLE_MARGIN,
+    PADDLE_WIDTH,
+    WIN_SCORE,
+    WINDOW_HEIGHT,
+    WINDOW_TITLE,
+    WINDOW_WIDTH,
+)
+from entities import Ball, Paddle
 
 
-# score
-score = turtle.Turtle()
-score.speed(0)
-score.color("white")
-score.goto(x=0,y=270)
-score.penup()
-score.write(f"player1: 0 player2: 0", align="center", font=("courier",14,"normal"))
-score.hideturtle() # To hide the object  [default shape (Arow ->) ]
-p1_score, p2_score = 0,0
-player_speed = 40
+def draw_center_net(surface: pygame.Surface) -> None:
+    """Draw a crisp dashed neon center line."""
+    x = (WINDOW_WIDTH - NET_WIDTH) // 2
+    step = NET_DASH_HEIGHT + NET_DASH_GAP
+    for y in range(10, WINDOW_HEIGHT - 10, step):
+        pygame.draw.rect(surface, COLOR_NET, (x, y, NET_WIDTH, NET_DASH_HEIGHT), border_radius=2)
 
-###  players movments
-def p1_move_up():
-    player1.sety(player1.ycor() + player_speed)
 
-def p1_move_down():
-    player1.sety(player1.ycor() - player_speed)
+def main() -> None:
+    """Initialize Pygame and run the Step 1 2P playable loop."""
+    pygame.init()
+    screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
+    pygame.display.set_caption(WINDOW_TITLE)
+    clock = pygame.time.Clock()
 
-def p2_move_up():
-    player2.sety(player2.ycor() + player_speed)
+    score_font = pygame.font.SysFont("consolas", 44, bold=True)
+    info_font = pygame.font.SysFont("consolas", 18)
 
-def p2_move_down():
-    player2.sety(player2.ycor() - player_speed)
+    paddle_start_y = (WINDOW_HEIGHT - PADDLE_HEIGHT) / 2.0
+    left_paddle = Paddle(
+        x=float(PADDLE_MARGIN),
+        y=paddle_start_y,
+        width=PADDLE_WIDTH,
+        height=PADDLE_HEIGHT,
+        color=COLOR_P1,
+        core_color=COLOR_P1_CORE,
+        side="left",
+    )
+    right_paddle = Paddle(
+        x=float(WINDOW_WIDTH - PADDLE_MARGIN - PADDLE_WIDTH),
+        y=paddle_start_y,
+        width=PADDLE_WIDTH,
+        height=PADDLE_HEIGHT,
+        color=COLOR_P2,
+        core_color=COLOR_P2_CORE,
+        side="right",
+    )
+    ball = Ball()
 
-# Get users inputs (Key bindings)
-window.listen()  #make the window feels the inputs
-window.onkeypress(p1_move_up, "w")  
-window.onkeypress(p1_move_up, "W")  
-window.onkeypress(p1_move_down, "s") 
-window.onkeypress(p1_move_down, "S")
-window.onkeypress(p2_move_up, "Up") 
-window.onkeypress(p2_move_down, "Down") 
+    p1_score = 0
+    p2_score = 0
+    running = True
 
-# Game loop
-window_display = True
+    while running:
+        dt = min(clock.tick(FPS) / 1000.0, MAX_DT)
 
-while window_display:
-    window.update()
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    running = False
+                elif event.key == pygame.K_r:
+                    p1_score = 0
+                    p2_score = 0
+                    left_paddle.reset()
+                    right_paddle.reset()
+                    ball.reset()
 
-    # Ball movment
-    ball.setx(ball.xcor() + (ball_dx * ball_speed))
-    ball.sety(ball.ycor() + (ball_dy * ball_speed))
+        # Smooth continuous dual-player keyboard input
+        keys = pygame.key.get_pressed()
+        p1_dir = float(keys[pygame.K_s] - keys[pygame.K_w])
+        p2_dir = float(keys[pygame.K_DOWN] - keys[pygame.K_UP])
 
-    # Ball and Borders collitions
-    if (ball.ycor()> 290):  # 290(TOP border 300 - ball radius 10) 
-        ball.sety(290)
-        ball_dy*=-1  # invert Y direction
+        left_paddle.move(p1_dir, dt)
+        right_paddle.move(p2_dir, dt)
 
-    if (ball.ycor()< -290):  # 290(TOP border 300 - ball radius 10) 
-        ball.sety(-290)
-        ball_dy*=-1  #invert Y direction
+        update_result = ball.update(dt, left_paddle, right_paddle)
+        if update_result.scorer == "p1":
+            p1_score += 1
+            if p1_score >= WIN_SCORE:
+                p1_score = 0
+                p2_score = 0
+            ball.reset(serve_direction=1)  # Serve toward player who conceded
+        elif update_result.scorer == "p2":
+            p2_score += 1
+            if p2_score >= WIN_SCORE:
+                p1_score = 0
+                p2_score = 0
+            ball.reset(serve_direction=-1)
 
-    # collision with player 1
-    if ball.xcor() < -430 and ball.xcor() > -440 and ball.ycor() > (player1.ycor()-60) and ball.ycor() < (player1.ycor()+60):
-        ball.setx(-430)
-        ball_dx *= -1
+        # Render frame
+        screen.fill(COLOR_BG)
+        draw_center_net(screen)
+        left_paddle.draw(screen)
+        right_paddle.draw(screen)
+        ball.draw(screen)
 
-    # collision with player 2
-    if ball.xcor() > 430 and ball.xcor() < 440 and ball.ycor() > (player2.ycor()-60) and ball.ycor() < (player2.ycor()+60):
-        ball.setx(430)
-        ball_dx *= -1
+        # Minimal Step 1 HUD
+        p1_surf = score_font.render(str(p1_score), True, COLOR_P1)
+        p2_surf = score_font.render(str(p2_score), True, COLOR_P2)
+        screen.blit(p1_surf, (WINDOW_WIDTH // 2 - 70 - p1_surf.get_width(), 20))
+        screen.blit(p2_surf, (WINDOW_WIDTH // 2 + 70, 20))
 
-    # Score Handling
-    if (ball.xcor() > 490):
-        ball.goto(x=0, y=0)
-        ball_dx*=-1     # invert x direction
-        score.clear()   
-        p1_score +=1
-        score.write(f"player1: {p1_score} player2: {p2_score}", align="center", font=("courier",14,"normal"))
-    if (ball.xcor() < -490):
-        ball.goto(x=0, y=0)
-        ball_dx*=-1   # invert x direction
-        score.clear()   
-        p2_score +=1
-        score.write(f"player1: {p1_score} player2: {p2_score}", align="center", font=("courier",14,"normal"))
-    
-    if player1.ycor() > 250 :
-        player1.sety(250)
-    if player2.ycor() > 250 :
-        player2.sety(250)    
-    if player1.ycor() < -250 :
-        player1.sety(-250)
-    if player2.ycor() < -250 :
-        player2.sety(-250)        
-    # End game condition
-    score_to_end =  5
-    if (p1_score)== score_to_end:
-        window_display = False
-    if (p2_score)== score_to_end:
-        window_display = False    
+        rally_text = f"RALLY: {ball.rally_count}  |  SPEED: {int(ball.speed)} px/s  |  [R] Reset  [ESC] Quit"
+        rally_surf = info_font.render(rally_text, True, COLOR_TEXT_DIM)
+        screen.blit(rally_surf, (WINDOW_WIDTH // 2 - rally_surf.get_width() // 2, WINDOW_HEIGHT - 28))
+
+        pygame.display.flip()
+
+    pygame.quit()
+
+
+if __name__ == "__main__":
+    main()
