@@ -20,6 +20,9 @@ COLOR_P1_CORE: Final[tuple[int, int, int]] = (190, 248, 255)
 COLOR_P2: Final[tuple[int, int, int]] = (255, 45, 115)      # Neon Crimson / Magenta
 COLOR_P2_CORE: Final[tuple[int, int, int]] = (255, 195, 220)
 COLOR_BALL: Final[tuple[int, int, int]] = (255, 255, 255)
+COLOR_ACCENT: Final[tuple[int, int, int]] = (255, 210, 75)     # Neon Gold (selection / countdown)
+COLOR_SCORE_WATERMARK: Final[tuple[int, int, int]] = (20, 28, 62)
+COLOR_OVERLAY_BG: Final[tuple[int, int, int, int]] = (0, 0, 20, 180)
 
 # Center Net Layout
 NET_WIDTH: Final[int] = 4
@@ -34,6 +37,12 @@ PADDLE_MAX_SPEED: Final[float] = 560.0   # px/s
 PADDLE_ACCEL: Final[float] = 4200.0      # px/s^2
 PADDLE_DECEL: Final[float] = 4800.0      # px/s^2
 
+# AI Tuning (1P Mode — intentionally beatable)
+AI_MAX_SPEED: Final[float] = 430.0       # Slower than human max speed
+AI_RETURN_SPEED: Final[float] = 240.0    # Calm drift back to center
+AI_DEAD_ZONE: Final[float] = 16.0        # Prevents micro-jitter
+AI_REACTION_LAG: Final[float] = 0.09     # Seconds between target updates
+
 # Ball Geometry & Physics
 BALL_RADIUS: Final[int] = 9
 BALL_BASE_SPEED: Final[float] = 440.0    # px/s
@@ -42,5 +51,7 @@ BALL_MAX_SPEED: Final[float] = 980.0     # px/s cap
 BALL_MAX_BOUNCE_ANGLE_DEG: Final[float] = 60.0
 BALL_SERVE_ANGLE_DEG: Final[float] = 30.0
 
-# Match Rules
+# Match Rules & Flow
 WIN_SCORE: Final[int] = 5
+COUNTDOWN_DURATION: Final[float] = 2.25  # 3.. 2.. 1.. at 0.75s per step
+COUNTDOWN_STEPS: Final[int] = 3

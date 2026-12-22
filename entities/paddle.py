@@ -5,6 +5,10 @@ from typing import Literal
 import pygame
 
 from config import (
+    AI_DEAD_ZONE,
+    AI_MAX_SPEED,
+    AI_REACTION_LAG,
+    AI_RETURN_SPEED,
     PADDLE_ACCEL,
     PADDLE_DECEL,
     PADDLE_MAX_SPEED,
@@ -32,6 +36,8 @@ class Paddle:
         self.core_color: tuple[int, int, int] = core_color
         self.side: Literal["left", "right"] = side
         self.vy: float = 0.0
+        self._ai_target_y: float = y + height / 2.0
+        self._ai_reaction_timer: float = 0.0
 
     def move(self, direction: float, dt: float, max_speed: float = PADDLE_MAX_SPEED) -> None:
         """Update vertical velocity and position with smooth acceleration and clamping.
@@ -72,11 +78,35 @@ class Paddle:
             self.rect.bottom = float(WINDOW_HEIGHT)
             self.vy = 0.0
 
+    def update_ai(self, ball_y: float, ball_vx: float, dt: float) -> None:
+        """Track the ball with capped speed, dead zone, and slight reaction lag."""
+        if dt <= 0.0:
+            return
+
+        ball_approaching = ball_vx > 0.0 if self.side == "right" else ball_vx < 0.0
+
+        self._ai_reaction_timer -= dt
+        if self._ai_reaction_timer <= 0.0:
+            self._ai_reaction_timer = AI_REACTION_LAG
+            self._ai_target_y = ball_y if ball_approaching else WINDOW_HEIGHT / 2.0
+
+        diff = self._ai_target_y - self.rect.centery
+        if abs(diff) <= AI_DEAD_ZONE:
+            direction = 0.0
+        else:
+            # Ease smoothly into the target to prevent overshooting
+            direction = max(-1.0, min(1.0, diff / (self.rect.height * 0.45)))
+
+        speed_cap = AI_MAX_SPEED if ball_approaching else AI_RETURN_SPEED
+        self.move(direction, dt, max_speed=speed_cap)
+
     def reset(self) -> None:
         """Reset paddle to its starting position with zero velocity."""
         self.rect.x = self.initial_x
         self.rect.y = self.initial_y
         self.vy = 0.0
+        self._ai_target_y = self.initial_y + self.rect.height / 2.0
+        self._ai_reaction_timer = 0.0
 
     def draw(self, surface: pygame.Surface) -> None:
         """Draw the paddle matching its exact collision rect 1:1."""
