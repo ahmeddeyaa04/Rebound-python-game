@@ -45,6 +45,7 @@ class GamePhase(Enum):
     MENU = auto()
     COUNTDOWN = auto()
     PLAYING = auto()
+    PAUSED = auto()
     GAME_OVER = auto()
 
 
@@ -99,6 +100,8 @@ class GameState:
 
         self.countdown_timer: float = 0.0
         self.pending_serve_dir: Literal[-1, 1] | None = None
+        self._paused_from: GamePhase = GamePhase.PLAYING
+        self._skip_next_dt: bool = False
 
         # Cached fonts & translucent overlay surface
         self._title_font: pygame.font.Font = pygame.font.SysFont("consolas", 76, bold=True)
@@ -142,23 +145,43 @@ class GameState:
         if event.type != pygame.KEYDOWN:
             return True
 
-        if event.key == pygame.K_ESCAPE:
-            return False
-
         if self.phase == GamePhase.MENU:
+            if event.key == pygame.K_ESCAPE:
+                return False
             self._handle_menu_key(event.key)
         elif self.phase in (GamePhase.COUNTDOWN, GamePhase.PLAYING):
-            if event.key == pygame.K_m:
+            if event.key in (pygame.K_p, pygame.K_ESCAPE):
+                self._pause_match()
+            elif event.key == pygame.K_m:
                 self.return_to_menu()
             elif event.key == pygame.K_r:
                 self.start_match(self.mode)
+        elif self.phase == GamePhase.PAUSED:
+            if event.key in (pygame.K_p, pygame.K_ESCAPE, pygame.K_RETURN):
+                self._resume_match()
+            elif event.key == pygame.K_r:
+                self.start_match(self.mode)
+            elif event.key == pygame.K_m:
+                self.return_to_menu()
         elif self.phase == GamePhase.GAME_OVER:
+            if event.key == pygame.K_ESCAPE:
+                return False
             if event.key in (pygame.K_r, pygame.K_RETURN, pygame.K_SPACE):
                 self.start_match(self.mode)
             elif event.key == pygame.K_m:
                 self.return_to_menu()
 
         return True
+
+    def _pause_match(self) -> None:
+        """Freeze the active match or countdown and show the pause overlay."""
+        self._paused_from = self.phase
+        self.phase = GamePhase.PAUSED
+
+    def _resume_match(self) -> None:
+        """Return to the paused phase and guard against a post-pause dt spike."""
+        self.phase = self._paused_from
+        self._skip_next_dt = True
 
     def _cycle_difficulty(self, step: int) -> None:
         """Cycle selected AI difficulty left (-1) or right (+1)."""
@@ -194,6 +217,7 @@ class GameState:
         """Initialize a fresh match and enter the pre-serve countdown."""
         self.mode = mode
         self._active_ai_preset = AI_DIFFICULTIES[self.selected_difficulty]
+        self._skip_next_dt = False
         self.p1_score = 0
         self.p2_score = 0
         self.max_rally = 0
@@ -205,6 +229,7 @@ class GameState:
     def return_to_menu(self) -> None:
         """Reset entities and navigate back to the title menu."""
         self.phase = GamePhase.MENU
+        self._skip_next_dt = False
         self.p1_score = 0
         self.p2_score = 0
         self.max_rally = 0
@@ -225,7 +250,11 @@ class GameState:
         if dt <= 0.0:
             return None
 
-        if self.phase in (GamePhase.MENU, GamePhase.GAME_OVER):
+        if self.phase in (GamePhase.MENU, GamePhase.PAUSED, GamePhase.GAME_OVER):
+            return None
+
+        if self._skip_next_dt:
+            self._skip_next_dt = False
             return None
 
         # Allow players to position paddles immediately during countdown & play
@@ -301,6 +330,11 @@ class GameState:
             self._draw_countdown(surface)
         elif self.phase == GamePhase.PLAYING:
             self._draw_match_hud(surface)
+        elif self.phase == GamePhase.PAUSED:
+            self._draw_match_hud(surface)
+            if self._paused_from == GamePhase.COUNTDOWN:
+                self._draw_countdown(surface)
+            self._draw_paused(surface)
         elif self.phase == GamePhase.GAME_OVER:
             self._draw_match_hud(surface)
             self._draw_game_over(surface)
@@ -345,7 +379,7 @@ class GameState:
         hud_text = (
             f"RALLY: {self.ball.rally_count}  |  "
             f"SPEED: {int(self.ball.speed)} px/s  |  "
-            f"[R] Restart  [M] Menu  [ESC] Quit"
+            f"[P/ESC] Pause  [R] Restart  [M] Menu"
         )
         hud_surf = self._hud_font.render(hud_text, True, COLOR_TEXT_DIM)
         surface.blit(hud_surf, (WINDOW_WIDTH // 2 - hud_surf.get_width() // 2, WINDOW_HEIGHT - 28))
@@ -437,6 +471,24 @@ class GameState:
         controls = "[W/S] P1   [UP/DOWN] P2   [1/2] Quick Start   [ENTER] Play   [ESC] Quit"
         controls_surf = self._hud_font.render(controls, True, COLOR_TEXT_DIM)
         surface.blit(controls_surf, controls_surf.get_rect(center=(WINDOW_WIDTH // 2, 515)))
+
+    def _draw_paused(self, surface: pygame.Surface) -> None:
+        """Render the minimal pause overlay."""
+        surface.blit(self._overlay, (0, 0))
+
+        title_surf = self._banner_font.render("PAUSED", True, COLOR_ACCENT)
+        surface.blit(title_surf, title_surf.get_rect(center=(WINDOW_WIDTH // 2, 220)))
+
+        options = (
+            ("Resume", "P / ESC / ENTER"),
+            ("Restart Match", "R"),
+            ("Main Menu", "M"),
+        )
+        for idx, (label, shortcut) in enumerate(options):
+            text = f"{label}   [{shortcut}]"
+            color = COLOR_TEXT if idx == 0 else COLOR_TEXT_DIM
+            opt_surf = self._menu_font.render(text, True, color) if idx == 0 else self._hud_font.render(text, True, color)
+            surface.blit(opt_surf, opt_surf.get_rect(center=(WINDOW_WIDTH // 2, 310 + idx * 46)))
 
     def _draw_game_over(self, surface: pygame.Surface) -> None:
         """Render the winner banner, match stats, and rematch controls."""
