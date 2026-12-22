@@ -11,6 +11,7 @@ from config import (
     BALL_BASE_SPEED,
     BALL_MAX_BOUNCE_ANGLE_DEG,
     BALL_MAX_SPEED,
+    BALL_MIN_SERVE_ANGLE_DEG,
     BALL_RADIUS,
     BALL_SERVE_ANGLE_DEG,
     BALL_SPEED_INCREMENT,
@@ -60,7 +61,9 @@ class Ball:
         self.rally_count = 0
 
         dir_x = serve_direction if serve_direction in (-1, 1) else random.choice((-1, 1))
-        angle_rad = math.radians(random.uniform(-BALL_SERVE_ANGLE_DEG, BALL_SERVE_ANGLE_DEG))
+        vertical_sign = random.choice((-1, 1))
+        angle_deg = vertical_sign * random.uniform(BALL_MIN_SERVE_ANGLE_DEG, BALL_SERVE_ANGLE_DEG)
+        angle_rad = math.radians(angle_deg)
         self.vel.x = dir_x * math.cos(angle_rad) * self.speed
         self.vel.y = math.sin(angle_rad) * self.speed
 

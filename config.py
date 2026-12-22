@@ -77,7 +77,8 @@ BALL_BASE_SPEED: Final[float] = 440.0    # px/s
 BALL_SPEED_INCREMENT: Final[float] = 1.06  # +6% speed per paddle hit
 BALL_MAX_SPEED: Final[float] = 980.0     # px/s cap
 BALL_MAX_BOUNCE_ANGLE_DEG: Final[float] = 60.0
-BALL_SERVE_ANGLE_DEG: Final[float] = 30.0
+BALL_MIN_SERVE_ANGLE_DEG: Final[float] = 6.0
+BALL_SERVE_ANGLE_DEG: Final[float] = 25.0
 
 # Match Rules & Flow
 WIN_SCORE: Final[int] = 5
