@@ -1,6 +1,15 @@
 """Game configuration, display settings, colors, and physics constants."""
 
-from typing import Final
+from typing import Final, TypedDict
+
+
+class AIDifficultyPreset(TypedDict):
+    """Tuning parameters for an AI difficulty preset."""
+
+    speed: float              # Max paddle tracking speed (px/s)
+    reaction_deadzone: float  # Vertical tolerance before moving (px)
+    reaction_lag: float       # Seconds between target updates
+    error_margin: float       # Random vertical aim offset range (+/- px)
 
 # Display & Timing
 WINDOW_WIDTH: Final[int] = 1000
@@ -37,11 +46,30 @@ PADDLE_MAX_SPEED: Final[float] = 560.0   # px/s
 PADDLE_ACCEL: Final[float] = 4200.0      # px/s^2
 PADDLE_DECEL: Final[float] = 4800.0      # px/s^2
 
-# AI Tuning (1P Mode — intentionally beatable)
-AI_MAX_SPEED: Final[float] = 430.0       # Slower than human max speed
+# AI Tuning (1P Mode — data-driven presets)
 AI_RETURN_SPEED: Final[float] = 240.0    # Calm drift back to center
-AI_DEAD_ZONE: Final[float] = 16.0        # Prevents micro-jitter
-AI_REACTION_LAG: Final[float] = 0.09     # Seconds between target updates
+DEFAULT_AI_DIFFICULTY: Final[str] = "medium"
+AI_DIFFICULTY_ORDER: Final[tuple[str, ...]] = ("easy", "medium", "hard")
+AI_DIFFICULTIES: Final[dict[str, AIDifficultyPreset]] = {
+    "easy": {
+        "speed": 320.0,
+        "reaction_deadzone": 30.0,
+        "reaction_lag": 0.16,
+        "error_margin": 26.0,
+    },
+    "medium": {
+        "speed": 430.0,
+        "reaction_deadzone": 16.0,
+        "reaction_lag": 0.09,
+        "error_margin": 10.0,
+    },
+    "hard": {
+        "speed": 530.0,
+        "reaction_deadzone": 8.0,
+        "reaction_lag": 0.04,
+        "error_margin": 3.0,
+    },
+}
 
 # Ball Geometry & Physics
 BALL_RADIUS: Final[int] = 9

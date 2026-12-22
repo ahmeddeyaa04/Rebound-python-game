@@ -7,6 +7,9 @@ from typing import Literal
 import pygame
 
 from config import (
+    AI_DIFFICULTIES,
+    AI_DIFFICULTY_ORDER,
+    AIDifficultyPreset,
     COLOR_ACCENT,
     COLOR_BG,
     COLOR_NET,
@@ -20,6 +23,7 @@ from config import (
     COLOR_TEXT_DIM,
     COUNTDOWN_DURATION,
     COUNTDOWN_STEPS,
+    DEFAULT_AI_DIFFICULTY,
     NET_DASH_GAP,
     NET_DASH_HEIGHT,
     NET_WIDTH,
@@ -84,6 +88,9 @@ class GameState:
         self.phase: GamePhase = GamePhase.MENU
         self.mode: GameMode = GameMode.SINGLE_PLAYER
         self.menu_index: int = 0
+        self.selected_difficulty: str = DEFAULT_AI_DIFFICULTY
+        self._active_ai_preset: AIDifficultyPreset = AI_DIFFICULTIES[self.selected_difficulty]
+        self._difficulty_rects: dict[str, pygame.Rect] = self._build_difficulty_rects()
 
         self.p1_score: int = 0
         self.p2_score: int = 0
@@ -108,10 +115,29 @@ class GameState:
         )
         self._overlay.fill(COLOR_OVERLAY_BG)
 
+    @staticmethod
+    def _build_difficulty_rects() -> dict[str, pygame.Rect]:
+        """Compute clickable rects for the Easy / Medium / Hard selector row."""
+        pill_width = 104
+        pill_height = 36
+        gap = 12
+        total_width = len(AI_DIFFICULTY_ORDER) * pill_width + (len(AI_DIFFICULTY_ORDER) - 1) * gap
+        start_x = (WINDOW_WIDTH - total_width) // 2
+        y = 432
+        return {
+            name: pygame.Rect(start_x + i * (pill_width + gap), y, pill_width, pill_height)
+            for i, name in enumerate(AI_DIFFICULTY_ORDER)
+        }
+
     def handle_event(self, event: pygame.event.Event) -> bool:
         """Process a discrete Pygame event. Returns False if the app should quit."""
         if event.type == pygame.QUIT:
             return False
+
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if self.phase == GamePhase.MENU and self.mode == GameMode.SINGLE_PLAYER:
+                self._handle_menu_click(event.pos)
+            return True
 
         if event.type != pygame.KEYDOWN:
             return True
@@ -134,11 +160,27 @@ class GameState:
 
         return True
 
+    def _cycle_difficulty(self, step: int) -> None:
+        """Cycle selected AI difficulty left (-1) or right (+1)."""
+        idx = AI_DIFFICULTY_ORDER.index(self.selected_difficulty)
+        self.selected_difficulty = AI_DIFFICULTY_ORDER[(idx + step) % len(AI_DIFFICULTY_ORDER)]
+
+    def _handle_menu_click(self, pos: tuple[int, int]) -> None:
+        """Allow clicking a difficulty pill while 1P vs AI is selected."""
+        for name, rect in self._difficulty_rects.items():
+            if rect.collidepoint(pos):
+                self.selected_difficulty = name
+                return
+
     def _handle_menu_key(self, key: int) -> None:
         """Handle navigation and selection inside the main menu."""
         if key in (pygame.K_UP, pygame.K_w, pygame.K_DOWN, pygame.K_s):
             self.menu_index = 1 - self.menu_index
             self.mode = self._MENU_OPTIONS[self.menu_index]
+        elif key in (pygame.K_LEFT, pygame.K_a) and self.mode == GameMode.SINGLE_PLAYER:
+            self._cycle_difficulty(-1)
+        elif key in (pygame.K_RIGHT, pygame.K_d) and self.mode == GameMode.SINGLE_PLAYER:
+            self._cycle_difficulty(1)
         elif key == pygame.K_1:
             self.menu_index = 0
             self.start_match(GameMode.SINGLE_PLAYER)
@@ -151,6 +193,7 @@ class GameState:
     def start_match(self, mode: GameMode) -> None:
         """Initialize a fresh match and enter the pre-serve countdown."""
         self.mode = mode
+        self._active_ai_preset = AI_DIFFICULTIES[self.selected_difficulty]
         self.p1_score = 0
         self.p2_score = 0
         self.max_rally = 0
@@ -193,10 +236,22 @@ class GameState:
             p2_dir = float(keys[pygame.K_DOWN] - keys[pygame.K_UP])
             self.right_paddle.move(p2_dir, dt)
         elif self.phase == GamePhase.PLAYING:
-            self.right_paddle.update_ai(self.ball.pos.y, self.ball.vel.x, dt)
+            self.right_paddle.update_ai(
+                self.ball.pos.y,
+                self.ball.vel.x,
+                dt,
+                **self._active_ai_preset,
+            )
         else:
             # During countdown in 1P mode, gently glide AI back to center
-            self.right_paddle.update_ai(WINDOW_HEIGHT / 2.0, -1.0, dt)
+            self.right_paddle.update_ai(
+                WINDOW_HEIGHT / 2.0,
+                -1.0,
+                dt,
+                reaction_deadzone=self._active_ai_preset["reaction_deadzone"],
+                reaction_lag=self._active_ai_preset["reaction_lag"],
+                error_margin=0.0,
+            )
 
         if self.phase == GamePhase.COUNTDOWN:
             self.countdown_timer -= dt
@@ -276,7 +331,10 @@ class GameState:
     def _draw_match_hud(self, surface: pygame.Surface) -> None:
         """Draw player tags, mode badge, rally counter, speed readout, and controls."""
         p1_label = self._label_font.render("P1", True, COLOR_P1)
-        p2_text = "AI" if self.mode == GameMode.SINGLE_PLAYER else "P2"
+        if self.mode == GameMode.SINGLE_PLAYER:
+            p2_text = f"AI ({self.selected_difficulty.upper()})"
+        else:
+            p2_text = "P2"
         p2_label = self._label_font.render(p2_text, True, COLOR_P2)
         mode_badge = self._label_font.render(self.mode.value.upper(), True, COLOR_TEXT_DIM)
 
@@ -329,8 +387,8 @@ class GameState:
         # Mode selection buttons
         for idx, option in enumerate(self._MENU_OPTIONS):
             is_selected = idx == self.menu_index
-            button_rect = pygame.Rect(0, 0, 290, 56)
-            button_rect.center = (WINDOW_WIDTH // 2, 305 + idx * 78)
+            button_rect = pygame.Rect(0, 0, 290, 52)
+            button_rect.center = (WINDOW_WIDTH // 2, 285 + idx * 70)
 
             border_color = COLOR_ACCENT if is_selected else COLOR_NET
             fill_color = (18, 28, 62) if is_selected else (8, 12, 36)
@@ -342,6 +400,38 @@ class GameState:
             label = f"> {option.value} <" if is_selected else option.value
             opt_surf = self._menu_font.render(label, True, text_color)
             surface.blit(opt_surf, opt_surf.get_rect(center=button_rect.center))
+
+        # AI Difficulty selector (active for 1P vs AI, dimmed for 2P Local)
+        ai_active = self.mode == GameMode.SINGLE_PLAYER
+        diff_heading_color = COLOR_TEXT_DIM if ai_active else (55, 65, 98)
+        diff_heading = self._label_font.render(
+            "AI DIFFICULTY (A/D OR LEFT/RIGHT)" if ai_active else "AI DIFFICULTY (1P ONLY)",
+            True,
+            diff_heading_color,
+        )
+        surface.blit(diff_heading, diff_heading.get_rect(center=(WINDOW_WIDTH // 2, 412)))
+
+        for name in AI_DIFFICULTY_ORDER:
+            pill_rect = self._difficulty_rects[name]
+            is_current = name == self.selected_difficulty
+            if ai_active and is_current:
+                fill_color = (26, 36, 74)
+                border_color = COLOR_ACCENT
+                text_color = COLOR_ACCENT
+            elif ai_active:
+                fill_color = (8, 12, 36)
+                border_color = COLOR_NET
+                text_color = COLOR_TEXT
+            else:
+                fill_color = (5, 8, 24)
+                border_color = (34, 42, 70)
+                text_color = (60, 70, 102)
+
+            pygame.draw.rect(surface, fill_color, pill_rect, border_radius=6)
+            pygame.draw.rect(surface, border_color, pill_rect, width=2, border_radius=6)
+
+            pill_surf = self._label_font.render(name.upper(), True, text_color)
+            surface.blit(pill_surf, pill_surf.get_rect(center=pill_rect.center))
 
         # Controls hint
         controls = "[W/S] P1   [UP/DOWN] P2   [1/2] Quick Start   [ENTER] Play   [ESC] Quit"

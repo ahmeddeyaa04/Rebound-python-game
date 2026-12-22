@@ -1,14 +1,14 @@
 """Paddle entity with smooth acceleration, clamping, and 1:1 hitbox rendering."""
 
+import random
 from typing import Literal
 
 import pygame
 
 from config import (
-    AI_DEAD_ZONE,
-    AI_MAX_SPEED,
-    AI_REACTION_LAG,
+    AI_DIFFICULTIES,
     AI_RETURN_SPEED,
+    DEFAULT_AI_DIFFICULTY,
     PADDLE_ACCEL,
     PADDLE_DECEL,
     PADDLE_MAX_SPEED,
@@ -78,8 +78,18 @@ class Paddle:
             self.rect.bottom = float(WINDOW_HEIGHT)
             self.vy = 0.0
 
-    def update_ai(self, ball_y: float, ball_vx: float, dt: float) -> None:
-        """Track the ball with capped speed, dead zone, and slight reaction lag."""
+    def update_ai(
+        self,
+        ball_y: float,
+        ball_vx: float,
+        dt: float,
+        *,
+        speed: float = AI_DIFFICULTIES[DEFAULT_AI_DIFFICULTY]["speed"],
+        reaction_deadzone: float = AI_DIFFICULTIES[DEFAULT_AI_DIFFICULTY]["reaction_deadzone"],
+        reaction_lag: float = AI_DIFFICULTIES[DEFAULT_AI_DIFFICULTY]["reaction_lag"],
+        error_margin: float = AI_DIFFICULTIES[DEFAULT_AI_DIFFICULTY]["error_margin"],
+    ) -> None:
+        """Track the ball using preset speed, dead zone, reaction lag, and aim jitter."""
         if dt <= 0.0:
             return
 
@@ -87,17 +97,21 @@ class Paddle:
 
         self._ai_reaction_timer -= dt
         if self._ai_reaction_timer <= 0.0:
-            self._ai_reaction_timer = AI_REACTION_LAG
-            self._ai_target_y = ball_y if ball_approaching else WINDOW_HEIGHT / 2.0
+            self._ai_reaction_timer = reaction_lag
+            if ball_approaching:
+                offset = random.uniform(-error_margin, error_margin) if error_margin > 0.0 else 0.0
+                self._ai_target_y = max(0.0, min(float(WINDOW_HEIGHT), ball_y + offset))
+            else:
+                self._ai_target_y = WINDOW_HEIGHT / 2.0
 
         diff = self._ai_target_y - self.rect.centery
-        if abs(diff) <= AI_DEAD_ZONE:
+        if abs(diff) <= reaction_deadzone:
             direction = 0.0
         else:
             # Ease smoothly into the target to prevent overshooting
             direction = max(-1.0, min(1.0, diff / (self.rect.height * 0.45)))
 
-        speed_cap = AI_MAX_SPEED if ball_approaching else AI_RETURN_SPEED
+        speed_cap = speed if ball_approaching else min(speed, AI_RETURN_SPEED)
         self.move(direction, dt, max_speed=speed_cap)
 
     def reset(self) -> None:
