@@ -95,7 +95,7 @@ class GameState:
 
         self.p1_score: int = 0
         self.p2_score: int = 0
-        self.max_rally: int = 0
+        self.longest_rally: int = 0
         self.winner: Literal["p1", "p2"] | None = None
 
         self.countdown_timer: float = 0.0
@@ -117,6 +117,8 @@ class GameState:
             pygame.SRCALPHA,
         )
         self._overlay.fill(COLOR_OVERLAY_BG)
+        self._hint_strip: pygame.Surface = pygame.Surface((WINDOW_WIDTH, 36), pygame.SRCALPHA)
+        self._hint_strip.fill((0, 0, 18, 150))
 
     @staticmethod
     def _build_difficulty_rects() -> dict[str, pygame.Rect]:
@@ -220,7 +222,7 @@ class GameState:
         self._skip_next_dt = False
         self.p1_score = 0
         self.p2_score = 0
-        self.max_rally = 0
+        self.longest_rally = 0
         self.winner = None
         self.left_paddle.reset()
         self.right_paddle.reset()
@@ -232,7 +234,7 @@ class GameState:
         self._skip_next_dt = False
         self.p1_score = 0
         self.p2_score = 0
-        self.max_rally = 0
+        self.longest_rally = 0
         self.winner = None
         self.left_paddle.reset()
         self.right_paddle.reset()
@@ -291,8 +293,8 @@ class GameState:
 
         # PLAYING phase ball physics
         result = self.ball.update(dt, self.left_paddle, self.right_paddle)
-        if self.ball.rally_count > self.max_rally:
-            self.max_rally = self.ball.rally_count
+        if self.ball.rally_count > self.longest_rally:
+            self.longest_rally = self.ball.rally_count
 
         if result.scorer == "p1":
             self.p1_score += 1
@@ -326,14 +328,16 @@ class GameState:
         if self.phase == GamePhase.MENU:
             self._draw_menu(surface)
         elif self.phase == GamePhase.COUNTDOWN:
-            self._draw_match_hud(surface)
+            self._draw_match_hud(surface, show_footer=False)
             self._draw_countdown(surface)
+            self._draw_hint_strip(surface)
         elif self.phase == GamePhase.PLAYING:
             self._draw_match_hud(surface)
         elif self.phase == GamePhase.PAUSED:
-            self._draw_match_hud(surface)
+            self._draw_match_hud(surface, show_footer=self._paused_from != GamePhase.COUNTDOWN)
             if self._paused_from == GamePhase.COUNTDOWN:
                 self._draw_countdown(surface)
+                self._draw_hint_strip(surface)
             self._draw_paused(surface)
         elif self.phase == GamePhase.GAME_OVER:
             self._draw_match_hud(surface)
@@ -362,8 +366,8 @@ class GameState:
         surface.blit(p1_surf, p1_rect)
         surface.blit(p2_surf, p2_rect)
 
-    def _draw_match_hud(self, surface: pygame.Surface) -> None:
-        """Draw player tags, mode badge, rally counter, speed readout, and controls."""
+    def _draw_match_hud(self, surface: pygame.Surface, *, show_footer: bool = True) -> None:
+        """Draw player tags, mode badge, and optional live rally/speed footer."""
         p1_label = self._label_font.render("P1", True, COLOR_P1)
         if self.mode == GameMode.SINGLE_PLAYER:
             p2_text = f"AI ({self.selected_difficulty.upper()})"
@@ -376,13 +380,23 @@ class GameState:
         surface.blit(p2_label, (WINDOW_WIDTH - PADDLE_MARGIN - p2_label.get_width(), 16))
         surface.blit(mode_badge, (WINDOW_WIDTH // 2 - mode_badge.get_width() // 2, 16))
 
-        hud_text = (
-            f"RALLY: {self.ball.rally_count}  |  "
-            f"SPEED: {int(self.ball.speed)} px/s  |  "
-            f"[P/ESC] Pause  [R] Restart  [M] Menu"
-        )
-        hud_surf = self._hud_font.render(hud_text, True, COLOR_TEXT_DIM)
-        surface.blit(hud_surf, (WINDOW_WIDTH // 2 - hud_surf.get_width() // 2, WINDOW_HEIGHT - 28))
+        if show_footer:
+            hud_text = (
+                f"RALLY: {self.ball.rally_count}  |  "
+                f"SPEED: {int(self.ball.speed)} px/s  |  "
+                f"[P/ESC] Pause  [R] Restart  [M] Menu"
+            )
+            hud_surf = self._hud_font.render(hud_text, True, COLOR_TEXT_DIM)
+            surface.blit(hud_surf, (WINDOW_WIDTH // 2 - hud_surf.get_width() // 2, WINDOW_HEIGHT - 28))
+
+    def _draw_hint_strip(self, surface: pygame.Surface) -> None:
+        """Draw a subtle muted controls hint strip along the bottom edge."""
+        strip_rect = self._hint_strip.get_rect(bottomleft=(0, WINDOW_HEIGHT))
+        surface.blit(self._hint_strip, strip_rect)
+
+        hint_text = "P1: W/S  •  P2: ↑/↓  •  P: Pause"
+        hint_surf = self._hud_font.render(hint_text, True, (110, 125, 160))
+        surface.blit(hint_surf, hint_surf.get_rect(center=strip_rect.center))
 
     def _draw_countdown(self, surface: pygame.Surface) -> None:
         """Display the 3.. 2.. 1.. serve countdown and serve direction indicator."""
@@ -467,10 +481,11 @@ class GameState:
             pill_surf = self._label_font.render(name.upper(), True, text_color)
             surface.blit(pill_surf, pill_surf.get_rect(center=pill_rect.center))
 
-        # Controls hint
-        controls = "[W/S] P1   [UP/DOWN] P2   [1/2] Quick Start   [ENTER] Play   [ESC] Quit"
-        controls_surf = self._hud_font.render(controls, True, COLOR_TEXT_DIM)
-        surface.blit(controls_surf, controls_surf.get_rect(center=(WINDOW_WIDTH // 2, 515)))
+        # Menu action hint + muted footer controls strip
+        menu_hint = "Enter: Play  •  1/2: Quick Start  •  Esc: Quit"
+        menu_hint_surf = self._label_font.render(menu_hint, True, COLOR_TEXT_DIM)
+        surface.blit(menu_hint_surf, menu_hint_surf.get_rect(center=(WINDOW_WIDTH // 2, 515)))
+        self._draw_hint_strip(surface)
 
     def _draw_paused(self, surface: pygame.Surface) -> None:
         """Render the minimal pause overlay."""
@@ -511,7 +526,7 @@ class GameState:
         score_surf = self._title_font.render(score_text, True, COLOR_TEXT)
         surface.blit(score_surf, score_surf.get_rect(center=(WINDOW_WIDTH // 2, 290)))
 
-        rally_stat = f"BEST RALLY: {self.max_rally}"
+        rally_stat = f"LONGEST RALLY: {self.longest_rally}"
         rally_surf = self._menu_font.render(rally_stat, True, COLOR_ACCENT)
         surface.blit(rally_surf, rally_surf.get_rect(center=(WINDOW_WIDTH // 2, 365)))
 
