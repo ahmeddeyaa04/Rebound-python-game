@@ -1,4 +1,4 @@
-"""Game state machine managing MENU, COUNTDOWN, PLAYING, and GAME_OVER flows."""
+"""Game state machine managing MENU, COUNTDOWN, PLAYING, PAUSED, and GAME_OVER flows."""
 
 from enum import Enum, auto
 import math
@@ -10,6 +10,8 @@ from config import (
     AI_DIFFICULTIES,
     AI_DIFFICULTY_ORDER,
     AIDifficultyPreset,
+    BASE_HEIGHT,
+    BASE_WIDTH,
     COLOR_ACCENT,
     COLOR_BG,
     COLOR_NET,
@@ -24,16 +26,32 @@ from config import (
     COUNTDOWN_DURATION,
     COUNTDOWN_STEPS,
     DEFAULT_AI_DIFFICULTY,
-    NET_DASH_GAP,
-    NET_DASH_HEIGHT,
-    NET_WIDTH,
-    PADDLE_HEIGHT,
-    PADDLE_MARGIN,
-    PADDLE_WIDTH,
+    DEFAULT_HEIGHT,
+    DEFAULT_WIDTH,
+    FONT_BANNER_RATIO,
+    FONT_COUNTDOWN_RATIO,
+    FONT_HUD_RATIO,
+    FONT_LABEL_RATIO,
+    FONT_MENU_RATIO,
+    FONT_TITLE_RATIO,
+    FONT_WATERMARK_RATIO,
+    MIN_FONT_BANNER,
+    MIN_FONT_COUNTDOWN,
+    MIN_FONT_HUD,
+    MIN_FONT_LABEL,
+    MIN_FONT_MENU,
+    MIN_FONT_TITLE,
+    MIN_FONT_WATERMARK,
+    MIN_NET_DASH_GAP,
+    MIN_NET_DASH_HEIGHT,
+    MIN_NET_WIDTH,
+    MIN_WINDOW_HEIGHT,
+    MIN_WINDOW_WIDTH,
+    NET_DASH_GAP_RATIO,
+    NET_DASH_HEIGHT_RATIO,
+    NET_WIDTH_RATIO,
     WIN_SCORE,
-    WINDOW_HEIGHT,
     WINDOW_TITLE,
-    WINDOW_WIDTH,
 )
 from entities import Ball, Paddle
 from entities.ball import BallUpdateResult
@@ -57,41 +75,39 @@ class GameMode(Enum):
 
 
 class GameState:
-    """Coordinates entities, rules, input routing, AI, countdowns, and UI rendering."""
+    """Coordinates entities, rules, input routing, AI, resizing, and UI rendering."""
 
     _MENU_OPTIONS: tuple[GameMode, GameMode] = (
         GameMode.SINGLE_PLAYER,
         GameMode.TWO_PLAYER,
     )
 
-    def __init__(self) -> None:
-        paddle_start_y = (WINDOW_HEIGHT - PADDLE_HEIGHT) / 2.0
+    def __init__(self, win_w: int = DEFAULT_WIDTH, win_h: int = DEFAULT_HEIGHT) -> None:
+        self.win_w: int = max(MIN_WINDOW_WIDTH, win_w)
+        self.win_h: int = max(MIN_WINDOW_HEIGHT, win_h)
+        self.ui_scale: float = min(self.win_w / BASE_WIDTH, self.win_h / BASE_HEIGHT)
+
         self.left_paddle: Paddle = Paddle(
-            x=float(PADDLE_MARGIN),
-            y=paddle_start_y,
-            width=PADDLE_WIDTH,
-            height=PADDLE_HEIGHT,
             color=COLOR_P1,
             core_color=COLOR_P1_CORE,
             side="left",
+            win_w=self.win_w,
+            win_h=self.win_h,
         )
         self.right_paddle: Paddle = Paddle(
-            x=float(WINDOW_WIDTH - PADDLE_MARGIN - PADDLE_WIDTH),
-            y=paddle_start_y,
-            width=PADDLE_WIDTH,
-            height=PADDLE_HEIGHT,
             color=COLOR_P2,
             core_color=COLOR_P2_CORE,
             side="right",
+            win_w=self.win_w,
+            win_h=self.win_h,
         )
-        self.ball: Ball = Ball()
+        self.ball: Ball = Ball(win_w=self.win_w, win_h=self.win_h)
 
         self.phase: GamePhase = GamePhase.MENU
         self.mode: GameMode = GameMode.SINGLE_PLAYER
         self.menu_index: int = 0
         self.selected_difficulty: str = DEFAULT_AI_DIFFICULTY
         self._active_ai_preset: AIDifficultyPreset = AI_DIFFICULTIES[self.selected_difficulty]
-        self._difficulty_rects: dict[str, pygame.Rect] = self._build_difficulty_rects()
 
         self.p1_score: int = 0
         self.p2_score: int = 0
@@ -103,36 +119,110 @@ class GameState:
         self._paused_from: GamePhase = GamePhase.PLAYING
         self._skip_next_dt: bool = False
 
-        # Cached fonts & translucent overlay surface
-        self._title_font: pygame.font.Font = pygame.font.SysFont("consolas", 76, bold=True)
-        self._banner_font: pygame.font.Font = pygame.font.SysFont("consolas", 54, bold=True)
-        self._countdown_font: pygame.font.Font = pygame.font.SysFont("consolas", 96, bold=True)
-        self._watermark_font: pygame.font.Font = pygame.font.SysFont("consolas", 180, bold=True)
-        self._menu_font: pygame.font.Font = pygame.font.SysFont("consolas", 28, bold=True)
-        self._hud_font: pygame.font.Font = pygame.font.SysFont("consolas", 18)
-        self._label_font: pygame.font.Font = pygame.font.SysFont("consolas", 16, bold=True)
+        # Dynamic layout, surfaces, and fonts
+        self._net_width: int = MIN_NET_WIDTH
+        self._net_dash_height: int = MIN_NET_DASH_HEIGHT
+        self._net_dash_gap: int = MIN_NET_DASH_GAP
+        self._hint_strip_height: int = 36
+        self._difficulty_rects: dict[str, pygame.Rect] = {}
+        self._overlay: pygame.Surface = pygame.Surface((1, 1), pygame.SRCALPHA)
+        self._hint_strip: pygame.Surface = pygame.Surface((1, 1), pygame.SRCALPHA)
 
-        self._overlay: pygame.Surface = pygame.Surface(
-            (WINDOW_WIDTH, WINDOW_HEIGHT),
-            pygame.SRCALPHA,
+        self._rebuild_fonts()
+        self._rebuild_layout()
+
+    def _font_size(self, ratio: float, min_size: int) -> int:
+        """Compute proportional font size clamped to remain legible."""
+        return max(min_size, round(BASE_HEIGHT * ratio * self.ui_scale))
+
+    def _rebuild_fonts(self) -> None:
+        """Rebuild cached fonts scaled to the current window dimensions."""
+        self.ui_scale = min(self.win_w / BASE_WIDTH, self.win_h / BASE_HEIGHT)
+        self._title_font: pygame.font.Font = pygame.font.SysFont(
+            "consolas",
+            self._font_size(FONT_TITLE_RATIO, MIN_FONT_TITLE),
+            bold=True,
         )
+        self._banner_font: pygame.font.Font = pygame.font.SysFont(
+            "consolas",
+            self._font_size(FONT_BANNER_RATIO, MIN_FONT_BANNER),
+            bold=True,
+        )
+        self._countdown_font: pygame.font.Font = pygame.font.SysFont(
+            "consolas",
+            self._font_size(FONT_COUNTDOWN_RATIO, MIN_FONT_COUNTDOWN),
+            bold=True,
+        )
+        self._watermark_font: pygame.font.Font = pygame.font.SysFont(
+            "consolas",
+            self._font_size(FONT_WATERMARK_RATIO, MIN_FONT_WATERMARK),
+            bold=True,
+        )
+        self._menu_font: pygame.font.Font = pygame.font.SysFont(
+            "consolas",
+            self._font_size(FONT_MENU_RATIO, MIN_FONT_MENU),
+            bold=True,
+        )
+        self._hud_font: pygame.font.Font = pygame.font.SysFont(
+            "consolas",
+            self._font_size(FONT_HUD_RATIO, MIN_FONT_HUD),
+        )
+        self._label_font: pygame.font.Font = pygame.font.SysFont(
+            "consolas",
+            self._font_size(FONT_LABEL_RATIO, MIN_FONT_LABEL),
+            bold=True,
+        )
+
+    def _rebuild_layout(self) -> None:
+        """Recompute net metrics, overlay surfaces, and clickable menu rects."""
+        self._net_width = max(MIN_NET_WIDTH, round(self.win_w * NET_WIDTH_RATIO))
+        self._net_dash_height = max(MIN_NET_DASH_HEIGHT, round(self.win_h * NET_DASH_HEIGHT_RATIO))
+        self._net_dash_gap = max(MIN_NET_DASH_GAP, round(self.win_h * NET_DASH_GAP_RATIO))
+
+        self._overlay = pygame.Surface((self.win_w, self.win_h), pygame.SRCALPHA)
         self._overlay.fill(COLOR_OVERLAY_BG)
-        self._hint_strip: pygame.Surface = pygame.Surface((WINDOW_WIDTH, 36), pygame.SRCALPHA)
+
+        self._hint_strip_height = max(24, round(self.win_h * 0.06))
+        self._hint_strip = pygame.Surface((self.win_w, self._hint_strip_height), pygame.SRCALPHA)
         self._hint_strip.fill((0, 0, 18, 150))
 
-    @staticmethod
-    def _build_difficulty_rects() -> dict[str, pygame.Rect]:
-        """Compute clickable rects for the Easy / Medium / Hard selector row."""
-        pill_width = 104
-        pill_height = 36
-        gap = 12
-        total_width = len(AI_DIFFICULTY_ORDER) * pill_width + (len(AI_DIFFICULTY_ORDER) - 1) * gap
-        start_x = (WINDOW_WIDTH - total_width) // 2
-        y = 432
-        return {
+        pill_width = max(62, round(104 * self.ui_scale))
+        pill_height = max(24, round(36 * self.ui_scale))
+        gap = max(6, round(12 * self.ui_scale))
+        count = len(AI_DIFFICULTY_ORDER)
+        total_width = count * pill_width + (count - 1) * gap
+        start_x = (self.win_w - total_width) // 2
+        y = round(self.win_h * 0.72)
+        self._difficulty_rects = {
             name: pygame.Rect(start_x + i * (pill_width + gap), y, pill_width, pill_height)
             for i, name in enumerate(AI_DIFFICULTY_ORDER)
         }
+
+    def resize(self, win_w: int, win_h: int) -> None:
+        """Dynamically resize entities, fonts, surfaces, and layout with no letterboxing."""
+        new_w = max(MIN_WINDOW_WIDTH, win_w)
+        new_h = max(MIN_WINDOW_HEIGHT, win_h)
+        if new_w == self.win_w and new_h == self.win_h:
+            return
+
+        scale_x = new_w / max(1.0, float(self.win_w))
+        scale_y = new_h / max(1.0, float(self.win_h))
+
+        self.left_paddle.resize(new_w, new_h, scale_x, scale_y)
+        self.right_paddle.resize(new_w, new_h, scale_x, scale_y)
+        self.ball.resize(new_w, new_h, scale_x, scale_y)
+
+        # Ensure resizing mid-rally cannot leave the ball trapped inside a paddle
+        if self.ball.rect.colliderect(self.left_paddle.rect):
+            self.ball.pos.x = self.left_paddle.rect.right + self.ball.radius
+        elif self.ball.rect.colliderect(self.right_paddle.rect):
+            self.ball.pos.x = self.right_paddle.rect.left - self.ball.radius
+
+        self.win_w = new_w
+        self.win_h = new_h
+        self._rebuild_fonts()
+        self._rebuild_layout()
+        self._skip_next_dt = True
 
     def handle_event(self, event: pygame.event.Event) -> bool:
         """Process a discrete Pygame event. Returns False if the app should quit."""
@@ -276,7 +366,7 @@ class GameState:
         else:
             # During countdown in 1P mode, gently glide AI back to center
             self.right_paddle.update_ai(
-                WINDOW_HEIGHT / 2.0,
+                self.win_h / 2.0,
                 -1.0,
                 dt,
                 reaction_deadzone=self._active_ai_preset["reaction_deadzone"],
@@ -344,15 +434,17 @@ class GameState:
             self._draw_game_over(surface)
 
     def _draw_center_net(self, surface: pygame.Surface) -> None:
-        """Draw a crisp dashed neon center line."""
-        x = (WINDOW_WIDTH - NET_WIDTH) // 2
-        step = NET_DASH_HEIGHT + NET_DASH_GAP
-        for y in range(10, WINDOW_HEIGHT - 10, step):
+        """Draw a crisp dashed neon center line scaled to window dimensions."""
+        x = (self.win_w - self._net_width) // 2
+        step = self._net_dash_height + self._net_dash_gap
+        top_pad = max(6, round(self.win_h * 0.017))
+        radius = max(1, self._net_width // 2)
+        for y in range(top_pad, self.win_h - top_pad, step):
             pygame.draw.rect(
                 surface,
                 COLOR_NET,
-                (x, y, NET_WIDTH, NET_DASH_HEIGHT),
-                border_radius=2,
+                (x, y, self._net_width, self._net_dash_height),
+                border_radius=radius,
             )
 
     def _draw_score_watermarks(self, surface: pygame.Surface) -> None:
@@ -360,41 +452,46 @@ class GameState:
         p1_surf = self._watermark_font.render(str(self.p1_score), True, COLOR_SCORE_WATERMARK)
         p2_surf = self._watermark_font.render(str(self.p2_score), True, COLOR_SCORE_WATERMARK)
 
-        p1_rect = p1_surf.get_rect(center=(WINDOW_WIDTH * 0.25, WINDOW_HEIGHT * 0.5))
-        p2_rect = p2_surf.get_rect(center=(WINDOW_WIDTH * 0.75, WINDOW_HEIGHT * 0.5))
+        p1_rect = p1_surf.get_rect(center=(self.win_w * 0.25, self.win_h * 0.5))
+        p2_rect = p2_surf.get_rect(center=(self.win_w * 0.75, self.win_h * 0.5))
 
         surface.blit(p1_surf, p1_rect)
         surface.blit(p2_surf, p2_rect)
 
     def _draw_match_hud(self, surface: pygame.Surface, *, show_footer: bool = True) -> None:
         """Draw player tags, mode badge, and optional live rally/speed footer."""
+        top_y = max(8, round(self.win_h * 0.026))
+        side_x = round(self.left_paddle.margin)
+
         p1_label = self._label_font.render("P1", True, COLOR_P1)
-        if self.mode == GameMode.SINGLE_PLAYER:
-            p2_text = f"AI ({self.selected_difficulty.upper()})"
-        else:
-            p2_text = "P2"
+        p2_text = (
+            f"AI ({self.selected_difficulty.upper()})"
+            if self.mode == GameMode.SINGLE_PLAYER
+            else "P2"
+        )
         p2_label = self._label_font.render(p2_text, True, COLOR_P2)
         mode_badge = self._label_font.render(self.mode.value.upper(), True, COLOR_TEXT_DIM)
 
-        surface.blit(p1_label, (PADDLE_MARGIN, 16))
-        surface.blit(p2_label, (WINDOW_WIDTH - PADDLE_MARGIN - p2_label.get_width(), 16))
-        surface.blit(mode_badge, (WINDOW_WIDTH // 2 - mode_badge.get_width() // 2, 16))
+        surface.blit(p1_label, (side_x, top_y))
+        surface.blit(p2_label, (self.win_w - side_x - p2_label.get_width(), top_y))
+        surface.blit(mode_badge, (self.win_w // 2 - mode_badge.get_width() // 2, top_y))
 
         if show_footer:
             hud_text = (
                 f"RALLY: {self.ball.rally_count}  |  "
                 f"SPEED: {int(self.ball.speed)} px/s  |  "
-                f"[P/ESC] Pause  [R] Restart  [M] Menu"
+                f"[P/ESC] Pause  [R] Restart  [M] Menu  [F11] Fullscreen"
             )
             hud_surf = self._hud_font.render(hud_text, True, COLOR_TEXT_DIM)
-            surface.blit(hud_surf, (WINDOW_WIDTH // 2 - hud_surf.get_width() // 2, WINDOW_HEIGHT - 28))
+            footer_y = self.win_h - hud_surf.get_height() - max(6, round(self.win_h * 0.017))
+            surface.blit(hud_surf, (self.win_w // 2 - hud_surf.get_width() // 2, footer_y))
 
     def _draw_hint_strip(self, surface: pygame.Surface) -> None:
         """Draw a subtle muted controls hint strip along the bottom edge."""
-        strip_rect = self._hint_strip.get_rect(bottomleft=(0, WINDOW_HEIGHT))
+        strip_rect = self._hint_strip.get_rect(bottomleft=(0, self.win_h))
         surface.blit(self._hint_strip, strip_rect)
 
-        hint_text = "P1: W/S  •  P2: ↑/↓  •  P: Pause"
+        hint_text = "P1: W/S  •  P2: ↑/↓  •  P: Pause  •  F11: Fullscreen"
         hint_surf = self._hud_font.render(hint_text, True, (110, 125, 160))
         surface.blit(hint_surf, hint_surf.get_rect(center=strip_rect.center))
 
@@ -403,47 +500,66 @@ class GameState:
         step_duration = COUNTDOWN_DURATION / COUNTDOWN_STEPS
         number = max(1, min(COUNTDOWN_STEPS, math.ceil(self.countdown_timer / step_duration)))
 
-        count_surf = self._countdown_font.render(str(number), True, COLOR_ACCENT)
-        count_rect = count_surf.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 - 75))
-        surface.blit(count_surf, count_rect)
+        cx = self.win_w // 2
+        cy = self.win_h // 2
 
-        # Draw subtle serve direction chevron next to the ball
-        cx = WINDOW_WIDTH // 2
-        cy = WINDOW_HEIGHT // 2
+        count_surf = self._countdown_font.render(str(number), True, COLOR_ACCENT)
+        count_y = cy - round(self.win_h * 0.125)
+        surface.blit(count_surf, count_surf.get_rect(center=(cx, count_y)))
+
+        # Draw subtle serve direction chevron scaled next to the ball
         dir_sign = self.pending_serve_dir if self.pending_serve_dir in (-1, 1) else 1
-        tip_x = cx + dir_sign * 34
-        base_x = cx + dir_sign * 22
-        chevron = [(tip_x, cy), (base_x, cy - 8), (base_x, cy + 8)]
+        tip_dist = max(16, round(self.ball.radius * 3.8))
+        base_dist = max(10, round(self.ball.radius * 2.4))
+        wing = max(4, round(self.ball.radius * 0.9))
+        chevron = [
+            (cx + dir_sign * tip_dist, cy),
+            (cx + dir_sign * base_dist, cy - wing),
+            (cx + dir_sign * base_dist, cy + wing),
+        ]
         color = COLOR_P2 if dir_sign == 1 else COLOR_P1
         pygame.draw.polygon(surface, color, chevron)
 
     def _draw_menu(self, surface: pygame.Surface) -> None:
-        """Render the REBOUND title screen and mode selector."""
+        """Render the REBOUND title screen and mode selector proportionally."""
         surface.blit(self._overlay, (0, 0))
+        cx = self.win_w // 2
 
         # Layered neon title
         title_text = WINDOW_TITLE.upper()
+        shadow_offset = max(2, round(4 * self.ui_scale))
         shadow_surf = self._title_font.render(title_text, True, COLOR_P1)
         title_surf = self._title_font.render(title_text, True, COLOR_TEXT)
-        title_rect = title_surf.get_rect(center=(WINDOW_WIDTH // 2, 165))
-        surface.blit(shadow_surf, (title_rect.x + 4, title_rect.y + 4))
+        title_rect = title_surf.get_rect(center=(cx, round(self.win_h * 0.275)))
+        surface.blit(shadow_surf, (title_rect.x + shadow_offset, title_rect.y + shadow_offset))
         surface.blit(title_surf, title_rect)
 
         subtitle = self._hud_font.render("FIRST TO 5 WINS", True, COLOR_TEXT_DIM)
-        surface.blit(subtitle, subtitle.get_rect(center=(WINDOW_WIDTH // 2, 225)))
+        surface.blit(subtitle, subtitle.get_rect(center=(cx, round(self.win_h * 0.375))))
 
         # Mode selection buttons
+        btn_w = max(150, round(290 * self.ui_scale))
+        btn_h = max(30, round(52 * self.ui_scale))
+        btn_radius = max(4, round(8 * self.ui_scale))
+        border_w = max(1, round(2 * self.ui_scale))
+
         for idx, option in enumerate(self._MENU_OPTIONS):
             is_selected = idx == self.menu_index
-            button_rect = pygame.Rect(0, 0, 290, 52)
-            button_rect.center = (WINDOW_WIDTH // 2, 285 + idx * 70)
+            button_rect = pygame.Rect(0, 0, btn_w, btn_h)
+            button_rect.center = (cx, round(self.win_h * (0.475 + idx * 0.117)))
 
             border_color = COLOR_ACCENT if is_selected else COLOR_NET
             fill_color = (18, 28, 62) if is_selected else (8, 12, 36)
             text_color = COLOR_ACCENT if is_selected else COLOR_TEXT
 
-            pygame.draw.rect(surface, fill_color, button_rect, border_radius=8)
-            pygame.draw.rect(surface, border_color, button_rect, width=2, border_radius=8)
+            pygame.draw.rect(surface, fill_color, button_rect, border_radius=btn_radius)
+            pygame.draw.rect(
+                surface,
+                border_color,
+                button_rect,
+                width=border_w,
+                border_radius=btn_radius,
+            )
 
             label = f"> {option.value} <" if is_selected else option.value
             opt_surf = self._menu_font.render(label, True, text_color)
@@ -457,8 +573,9 @@ class GameState:
             True,
             diff_heading_color,
         )
-        surface.blit(diff_heading, diff_heading.get_rect(center=(WINDOW_WIDTH // 2, 412)))
+        surface.blit(diff_heading, diff_heading.get_rect(center=(cx, round(self.win_h * 0.686))))
 
+        pill_radius = max(3, round(6 * self.ui_scale))
         for name in AI_DIFFICULTY_ORDER:
             pill_rect = self._difficulty_rects[name]
             is_current = name == self.selected_difficulty
@@ -475,8 +592,14 @@ class GameState:
                 border_color = (34, 42, 70)
                 text_color = (60, 70, 102)
 
-            pygame.draw.rect(surface, fill_color, pill_rect, border_radius=6)
-            pygame.draw.rect(surface, border_color, pill_rect, width=2, border_radius=6)
+            pygame.draw.rect(surface, fill_color, pill_rect, border_radius=pill_radius)
+            pygame.draw.rect(
+                surface,
+                border_color,
+                pill_rect,
+                width=border_w,
+                border_radius=pill_radius,
+            )
 
             pill_surf = self._label_font.render(name.upper(), True, text_color)
             surface.blit(pill_surf, pill_surf.get_rect(center=pill_rect.center))
@@ -484,15 +607,16 @@ class GameState:
         # Menu action hint + muted footer controls strip
         menu_hint = "Enter: Play  •  1/2: Quick Start  •  Esc: Quit"
         menu_hint_surf = self._label_font.render(menu_hint, True, COLOR_TEXT_DIM)
-        surface.blit(menu_hint_surf, menu_hint_surf.get_rect(center=(WINDOW_WIDTH // 2, 515)))
+        surface.blit(menu_hint_surf, menu_hint_surf.get_rect(center=(cx, round(self.win_h * 0.858))))
         self._draw_hint_strip(surface)
 
     def _draw_paused(self, surface: pygame.Surface) -> None:
         """Render the minimal pause overlay."""
         surface.blit(self._overlay, (0, 0))
+        cx = self.win_w // 2
 
         title_surf = self._banner_font.render("PAUSED", True, COLOR_ACCENT)
-        surface.blit(title_surf, title_surf.get_rect(center=(WINDOW_WIDTH // 2, 220)))
+        surface.blit(title_surf, title_surf.get_rect(center=(cx, round(self.win_h * 0.367))))
 
         options = (
             ("Resume", "P / ESC / ENTER"),
@@ -502,12 +626,15 @@ class GameState:
         for idx, (label, shortcut) in enumerate(options):
             text = f"{label}   [{shortcut}]"
             color = COLOR_TEXT if idx == 0 else COLOR_TEXT_DIM
-            opt_surf = self._menu_font.render(text, True, color) if idx == 0 else self._hud_font.render(text, True, color)
-            surface.blit(opt_surf, opt_surf.get_rect(center=(WINDOW_WIDTH // 2, 310 + idx * 46)))
+            font = self._menu_font if idx == 0 else self._hud_font
+            opt_surf = font.render(text, True, color)
+            y = round(self.win_h * (0.517 + idx * 0.077))
+            surface.blit(opt_surf, opt_surf.get_rect(center=(cx, y)))
 
     def _draw_game_over(self, surface: pygame.Surface) -> None:
         """Render the winner banner, match stats, and rematch controls."""
         surface.blit(self._overlay, (0, 0))
+        cx = self.win_w // 2
 
         if self.winner == "p1":
             banner_text = "PLAYER 1 WINS!"
@@ -520,16 +647,16 @@ class GameState:
             banner_color = COLOR_P2
 
         banner_surf = self._banner_font.render(banner_text, True, banner_color)
-        surface.blit(banner_surf, banner_surf.get_rect(center=(WINDOW_WIDTH // 2, 200)))
+        surface.blit(banner_surf, banner_surf.get_rect(center=(cx, round(self.win_h * 0.333))))
 
         score_text = f"{self.p1_score}  -  {self.p2_score}"
         score_surf = self._title_font.render(score_text, True, COLOR_TEXT)
-        surface.blit(score_surf, score_surf.get_rect(center=(WINDOW_WIDTH // 2, 290)))
+        surface.blit(score_surf, score_surf.get_rect(center=(cx, round(self.win_h * 0.483))))
 
         rally_stat = f"LONGEST RALLY: {self.longest_rally}"
         rally_surf = self._menu_font.render(rally_stat, True, COLOR_ACCENT)
-        surface.blit(rally_surf, rally_surf.get_rect(center=(WINDOW_WIDTH // 2, 365)))
+        surface.blit(rally_surf, rally_surf.get_rect(center=(cx, round(self.win_h * 0.608))))
 
         prompt = "Press R to Rematch   |   Press M for Menu   |   ESC to Quit"
         prompt_surf = self._hud_font.render(prompt, True, COLOR_TEXT_DIM)
-        surface.blit(prompt_surf, prompt_surf.get_rect(center=(WINDOW_WIDTH // 2, 455)))
+        surface.blit(prompt_surf, prompt_surf.get_rect(center=(cx, round(self.win_h * 0.758))))
