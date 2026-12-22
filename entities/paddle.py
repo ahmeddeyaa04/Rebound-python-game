@@ -95,23 +95,32 @@ class Paddle:
 
         ball_approaching = ball_vx > 0.0 if self.side == "right" else ball_vx < 0.0
 
-        self._ai_reaction_timer -= dt
-        if self._ai_reaction_timer <= 0.0:
-            self._ai_reaction_timer = reaction_lag
-            if ball_approaching:
+        if ball_approaching:
+            self._ai_reaction_timer -= dt
+            if self._ai_reaction_timer <= 0.0:
+                self._ai_reaction_timer = reaction_lag
                 offset = random.uniform(-error_margin, error_margin) if error_margin > 0.0 else 0.0
                 self._ai_target_y = max(0.0, min(float(WINDOW_HEIGHT), ball_y + offset))
+
+            diff = self._ai_target_y - self.rect.centery
+            if abs(diff) <= reaction_deadzone:
+                direction = 0.0
             else:
-                self._ai_target_y = WINDOW_HEIGHT / 2.0
-
-        diff = self._ai_target_y - self.rect.centery
-        if abs(diff) <= reaction_deadzone:
-            direction = 0.0
+                # Ease smoothly into the target to prevent overshooting
+                direction = max(-1.0, min(1.0, diff / (self.rect.height * 0.45)))
+            speed_cap = speed
         else:
-            # Ease smoothly into the target to prevent overshooting
-            direction = max(-1.0, min(1.0, diff / (self.rect.height * 0.45)))
+            # Immediately drift back toward court center when the ball moves away
+            self._ai_reaction_timer = 0.0
+            self._ai_target_y = WINDOW_HEIGHT / 2.0
+            diff = self._ai_target_y - self.rect.centery
+            if abs(diff) <= reaction_deadzone:
+                direction = 0.0
+            else:
+                # Relaxed easing so the return feels calm and natural
+                direction = max(-1.0, min(1.0, diff / (self.rect.height * 0.75)))
+            speed_cap = min(speed, AI_RETURN_SPEED)
 
-        speed_cap = speed if ball_approaching else min(speed, AI_RETURN_SPEED)
         self.move(direction, dt, max_speed=speed_cap)
 
     def reset(self) -> None:
