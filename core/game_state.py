@@ -72,6 +72,7 @@ from config import (
     WIN_SCORE,
     WINDOW_TITLE,
 )
+from core.audio import SoundManager
 from effects import ParticleSystem, ScreenFX
 from entities import Ball, Paddle
 from entities.ball import BallUpdateResult
@@ -124,6 +125,7 @@ class GameState:
         self.ball: Ball = Ball(win_w=self.win_w, win_h=self.win_h)
         self.particles: ParticleSystem = ParticleSystem(win_w=self.win_w, win_h=self.win_h)
         self.screen_fx: ScreenFX = ScreenFX(win_w=self.win_w, win_h=self.win_h)
+        self.audio: SoundManager = SoundManager()
 
         self.phase: GamePhase = GamePhase.MENU
         self.mode: GameMode = GameMode.SINGLE_PLAYER
@@ -263,6 +265,10 @@ class GameState:
         if event.type != pygame.KEYDOWN:
             return True
 
+        if event.key == pygame.K_v:
+            self.audio.toggle_mute()
+            return True
+
         if self.phase == GamePhase.MENU:
             if event.key == pygame.K_ESCAPE:
                 return False
@@ -395,6 +401,7 @@ class GameState:
             shake = SHAKE_PADDLE_MIN + (SHAKE_PADDLE_MAX - SHAKE_PADDLE_MIN) * speed_t
             self.screen_fx.trigger_hitstop(hitstop)
             self.screen_fx.trigger_shake(shake, SHAKE_PADDLE_DURATION)
+            self.audio.play_paddle_hit()
 
         if result.wall_hit:
             if not result.paddle_hit and result.hit_pos is not None:
@@ -417,6 +424,7 @@ class GameState:
                 size_range=(PARTICLE_BASE_RADIUS_MIN * 0.85, PARTICLE_BASE_RADIUS_MAX * 0.85),
                 angle_range=angle_range,
             )
+            self.audio.play_wall_bounce()
 
         if result.scorer is not None:
             gy = max(10.0, min(float(self.win_h - 10), self.ball.pos.y))
@@ -441,6 +449,7 @@ class GameState:
             )
             self.screen_fx.trigger_hitstop(HITSTOP_GOAL)
             self.screen_fx.trigger_shake(SHAKE_GOAL_INTENSITY, SHAKE_GOAL_DURATION)
+            self.audio.play_score()
 
     def update(self, dt: float, keys: pygame.key.ScancodeWrapper) -> BallUpdateResult | None:
         """Advance active simulation state by dt seconds."""
@@ -606,10 +615,10 @@ class GameState:
         surface.blit(mode_badge, (self.win_w // 2 - mode_badge.get_width() // 2, top_y))
 
         if show_footer:
+            sfx_label = "OFF" if self.audio.muted else "ON"
             hud_text = (
-                f"RALLY: {self.ball.rally_count}  |  "
-                f"SPEED: {int(self.ball.speed)} px/s  |  "
-                f"[P/ESC] Pause  [R] Restart  [M] Menu  [F11] Fullscreen"
+                f"RALLY: {self.ball.rally_count} | {int(self.ball.speed)} px/s | "
+                f"[P] Pause [R] Restart [M] Menu [V] SFX:{sfx_label} [F11]"
             )
             hud_surf = self._hud_font.render(hud_text, True, COLOR_TEXT_DIM)
             footer_y = self.win_h - hud_surf.get_height() - max(6, round(self.win_h * 0.017))
@@ -620,7 +629,8 @@ class GameState:
         strip_rect = self._hint_strip.get_rect(bottomleft=(0, self.win_h))
         surface.blit(self._hint_strip, strip_rect)
 
-        hint_text = "P1: W/S  •  P2: ↑/↓  •  P: Pause  •  F11: Fullscreen"
+        muted_tag = " (MUTED)" if self.audio.muted else ""
+        hint_text = f"P1: W/S  •  P2: ↑/↓  •  P: Pause  •  V: Mute{muted_tag}  •  F11: Fullscreen"
         hint_surf = self._hud_font.render(hint_text, True, (110, 125, 160))
         surface.blit(hint_surf, hint_surf.get_rect(center=strip_rect.center))
 

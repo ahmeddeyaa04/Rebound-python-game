@@ -147,3 +147,11 @@ MIN_FONT_LABEL: Final[int] = 10
 WIN_SCORE: Final[int] = 5
 COUNTDOWN_DURATION: Final[float] = 2.25  # 3.. 2.. 1.. at 0.75s per step
 COUNTDOWN_STEPS: Final[int] = 3
+
+# Audio (optional WAV files placed in assets/)
+SFX_VOLUME: Final[float] = 0.6
+SFX_FILES: Final[dict[str, str]] = {
+    "paddle_hit": "paddle_hit.wav",
+    "wall_bounce": "wall_bounce.wav",
+    "score": "score.wav",
+}
