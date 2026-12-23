@@ -756,10 +756,9 @@ class GameState:
             self._draw_paused(surface)
         elif self.phase == GamePhase.AUDIO_SETTINGS:
             if self._audio_return_phase == GamePhase.PAUSED:
-                self._draw_match_hud(surface, show_footer=self._paused_from != GamePhase.COUNTDOWN)
+                self._draw_match_hud(surface, show_footer=False)
                 if self._paused_from == GamePhase.COUNTDOWN:
                     self._draw_countdown(surface)
-                    self._draw_hint_strip(surface)
             self._draw_audio_settings(surface)
         elif self.phase == GamePhase.GAME_OVER:
             self._draw_match_hud(surface)

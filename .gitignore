@@ -1,5 +1,6 @@
-# Project docs
-docs/
+# Project docs (keep README media tracked for GitHub)
+docs/*
+!docs/media/
 *.pdf
 *.pptx
 *.docx
