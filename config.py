@@ -4,12 +4,15 @@ from typing import Final, TypedDict
 
 
 class AIDifficultyPreset(TypedDict):
-    """Tuning parameters for an AI difficulty preset (at reference resolution)."""
+    """Tuning parameters for a difficulty preset (at reference resolution)."""
 
-    speed: float              # Max paddle tracking speed (px/s)
-    reaction_deadzone: float  # Vertical tolerance before moving (px)
-    reaction_lag: float       # Seconds between target updates
-    error_margin: float       # Random vertical aim offset range (+/- px)
+    speed: float                # Max AI paddle tracking speed (px/s)
+    reaction_deadzone: float    # Vertical tolerance before moving (px)
+    reaction_lag: float         # Seconds between target updates
+    error_margin: float         # Random vertical aim offset range (+/- px)
+    ball_base_speed: float      # Serve speed (px/s)
+    ball_speed_increment: float # Multiplier per paddle hit
+    ball_max_speed: float       # Max rally speed cap (px/s)
 
 
 # Display & Timing
@@ -68,18 +71,27 @@ AI_DIFFICULTIES: Final[dict[str, AIDifficultyPreset]] = {
         "reaction_deadzone": 30.0,
         "reaction_lag": 0.16,
         "error_margin": 26.0,
+        "ball_base_speed": 370.0,
+        "ball_speed_increment": 1.04,
+        "ball_max_speed": 760.0,
     },
     "medium": {
         "speed": 430.0,
         "reaction_deadzone": 16.0,
         "reaction_lag": 0.09,
         "error_margin": 10.0,
+        "ball_base_speed": 440.0,
+        "ball_speed_increment": 1.06,
+        "ball_max_speed": 980.0,
     },
     "hard": {
         "speed": 530.0,
         "reaction_deadzone": 8.0,
         "reaction_lag": 0.04,
         "error_margin": 3.0,
+        "ball_base_speed": 520.0,
+        "ball_speed_increment": 1.08,
+        "ball_max_speed": 1180.0,
     },
 }
 

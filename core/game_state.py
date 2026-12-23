@@ -11,6 +11,9 @@ from config import (
     AI_DIFFICULTIES,
     AI_DIFFICULTY_ORDER,
     AIDifficultyPreset,
+    BALL_BASE_SPEED,
+    BALL_MAX_SPEED,
+    BALL_SPEED_INCREMENT,
     BASE_HEIGHT,
     BASE_WIDTH,
     COLOR_ACCENT,
@@ -492,6 +495,18 @@ class GameState:
         """Initialize a fresh match and enter the pre-serve countdown."""
         self.mode = mode
         self._active_ai_preset = AI_DIFFICULTIES[self.selected_difficulty]
+        if mode == GameMode.SINGLE_PLAYER:
+            self.ball.set_speed_profile(
+                self._active_ai_preset["ball_base_speed"],
+                self._active_ai_preset["ball_speed_increment"],
+                self._active_ai_preset["ball_max_speed"],
+            )
+        else:
+            self.ball.set_speed_profile(
+                BALL_BASE_SPEED,
+                BALL_SPEED_INCREMENT,
+                BALL_MAX_SPEED,
+            )
         self._skip_next_dt = False
         self.p1_score = 0
         self.p2_score = 0
@@ -515,6 +530,11 @@ class GameState:
         self.winner = None
         self.left_paddle.reset()
         self.right_paddle.reset()
+        self.ball.set_speed_profile(
+            BALL_BASE_SPEED,
+            BALL_SPEED_INCREMENT,
+            BALL_MAX_SPEED,
+        )
         self.ball.reset()
         self.particles.clear()
         self.screen_fx.reset()
@@ -639,7 +659,10 @@ class GameState:
                 self.ball.pos.y,
                 self.ball.vel.x,
                 dt,
-                **self._active_ai_preset,
+                speed=self._active_ai_preset["speed"],
+                reaction_deadzone=self._active_ai_preset["reaction_deadzone"],
+                reaction_lag=self._active_ai_preset["reaction_lag"],
+                error_margin=self._active_ai_preset["error_margin"],
             )
         else:
             # During countdown in 1P mode, gently glide AI back to center
@@ -768,7 +791,7 @@ class GameState:
         surface.blit(p2_surf, p2_rect)
 
     def _draw_match_hud(self, surface: pygame.Surface, *, show_footer: bool = True) -> None:
-        """Draw player tags, mode badge, and optional live rally/speed footer."""
+        """Draw player tags, mode badge, and optional live rally footer."""
         top_y = max(8, round(self.win_h * 0.026))
         side_x = round(self.left_paddle.margin)
 
@@ -788,7 +811,7 @@ class GameState:
         if show_footer:
             sfx_label = "OFF" if self.audio.muted else "ON"
             hud_text = (
-                f"RALLY: {self.ball.rally_count} | {int(self.ball.speed)} px/s | "
+                f"RALLY: {self.ball.rally_count} | "
                 f"[P] Pause [R] Restart [M] Menu [V] SFX:{sfx_label} [F11]"
             )
             hud_surf = self._hud_font.render(hud_text, True, COLOR_TEXT_DIM)

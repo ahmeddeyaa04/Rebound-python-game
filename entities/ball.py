@@ -69,8 +69,11 @@ class Ball:
         self.speed_scale: float = math.sqrt(self.scale_x * self.scale_y)
 
         self.radius: int = self._compute_radius(win_w, win_h)
-        self.base_speed: float = BALL_BASE_SPEED * self.speed_scale
-        self.max_speed: float = BALL_MAX_SPEED * self.speed_scale
+        self._base_speed_ref: float = BALL_BASE_SPEED
+        self._max_speed_ref: float = BALL_MAX_SPEED
+        self.speed_increment: float = BALL_SPEED_INCREMENT
+        self.base_speed: float = self._base_speed_ref * self.speed_scale
+        self.max_speed: float = self._max_speed_ref * self.speed_scale
 
         self.pos: pygame.Vector2 = pygame.Vector2(win_w / 2.0, win_h / 2.0)
         self.vel: pygame.Vector2 = pygame.Vector2(0.0, 0.0)
@@ -91,6 +94,20 @@ class Ball:
         """Normalized speed in [0.0, 1.0] scaled accurately to current window dimensions."""
         speed_span = max(1.0, self.max_speed - self.base_speed)
         return max(0.0, min(1.0, (self.speed - self.base_speed) / speed_span))
+
+    def set_speed_profile(
+        self,
+        base_speed: float,
+        speed_increment: float,
+        max_speed: float,
+    ) -> None:
+        """Apply reference-resolution ball speed settings scaled to the current window."""
+        self._base_speed_ref = max(1.0, float(base_speed))
+        self._max_speed_ref = max(self._base_speed_ref, float(max_speed))
+        self.speed_increment = max(1.0, float(speed_increment))
+        self.base_speed = self._base_speed_ref * self.speed_scale
+        self.max_speed = self._max_speed_ref * self.speed_scale
+        self.speed = min(max(self.speed, self.base_speed), self.max_speed)
 
     def _rebuild_fx_surfaces(self) -> None:
         """Allocate reusable glow and trail scratch surfaces for the current radius."""
@@ -139,8 +156,8 @@ class Ball:
         self.scale_x = win_w / BASE_WIDTH
         self.scale_y = win_h / BASE_HEIGHT
         self.speed_scale = math.sqrt(self.scale_x * self.scale_y)
-        self.base_speed = BALL_BASE_SPEED * self.speed_scale
-        self.max_speed = BALL_MAX_SPEED * self.speed_scale
+        self.base_speed = self._base_speed_ref * self.speed_scale
+        self.max_speed = self._max_speed_ref * self.speed_scale
 
         # Scale velocity along the exact same proportional court trajectory
         self.vel.x *= scale_x
@@ -250,7 +267,7 @@ class Ball:
 
         bounce_angle = clamped_offset * math.radians(BALL_MAX_BOUNCE_ANGLE_DEG)
 
-        self.speed = min(self.speed * BALL_SPEED_INCREMENT, self.max_speed)
+        self.speed = min(self.speed * self.speed_increment, self.max_speed)
         self.rally_count += 1
 
         self.vel.x = outgoing_dir * math.cos(bounce_angle) * self.speed
