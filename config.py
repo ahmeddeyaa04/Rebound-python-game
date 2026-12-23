@@ -150,8 +150,32 @@ COUNTDOWN_STEPS: Final[int] = 3
 
 # Audio (optional WAV files placed in assets/)
 SFX_VOLUME: Final[float] = 0.6
-SFX_FILES: Final[dict[str, str]] = {
-    "paddle_hit": "paddle_hit.wav",
-    "wall_bounce": "wall_bounce.wav",
-    "score": "score.wav",
+SFX_FILES: Final[dict[str, tuple[str, ...]]] = {
+    "paddle_hit": (
+        "paddle_hit_1.wav",
+        "paddle_hit_2.wav",
+        "paddle_hit_3.wav",
+        "paddle_hit_4.wav",
+        "paddle_hit_5.wav",
+        "paddle_hit_6.wav",
+    ),
+    "wall_bounce": (
+        "wall_bounce_1.wav",
+        "wall_bounce_2.wav",
+        "wall_bounce_3.wav",
+        "wall_bounce_4.wav",
+        "wall_bounce_5.wav",
+    ),
+    "score": (
+        "score_1.wav",
+        "score_2.wav",
+        "score_3.wav",
+        "score_4.wav",
+        "score_5.wav",
+    ),
+    "win": (
+        "win_1.wav",
+        "win_2.wav",
+        "win_3.wav",
+    ),
 }

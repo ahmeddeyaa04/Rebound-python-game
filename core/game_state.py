@@ -449,7 +449,6 @@ class GameState:
             )
             self.screen_fx.trigger_hitstop(HITSTOP_GOAL)
             self.screen_fx.trigger_shake(SHAKE_GOAL_INTENSITY, SHAKE_GOAL_DURATION)
-            self.audio.play_score()
 
     def update(self, dt: float, keys: pygame.key.ScancodeWrapper) -> BallUpdateResult | None:
         """Advance active simulation state by dt seconds."""
@@ -518,14 +517,18 @@ class GameState:
             if self.p1_score >= WIN_SCORE:
                 self.winner = "p1"
                 self.phase = GamePhase.GAME_OVER
+                self.audio.play_win()
             else:
+                self.audio.play_score()
                 self._begin_countdown(serve_direction=1)
         elif result.scorer == "p2":
             self.p2_score += 1
             if self.p2_score >= WIN_SCORE:
                 self.winner = "p2"
                 self.phase = GamePhase.GAME_OVER
+                self.audio.play_win()
             else:
+                self.audio.play_score()
                 self._begin_countdown(serve_direction=-1)
 
         return result
