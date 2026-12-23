@@ -74,6 +74,7 @@ def main() -> None:
         game.render(screen)
         pygame.display.flip()
 
+    game.audio.stop_music()
     pygame.quit()
 
 

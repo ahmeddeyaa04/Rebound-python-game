@@ -148,8 +148,16 @@ WIN_SCORE: Final[int] = 5
 COUNTDOWN_DURATION: Final[float] = 2.25  # 3.. 2.. 1.. at 0.75s per step
 COUNTDOWN_STEPS: Final[int] = 3
 
-# Audio (optional WAV files placed in assets/)
-SFX_VOLUME: Final[float] = 0.6
+# Audio (optional WAV/OGG/MP3 assets placed in assets/)
+DEFAULT_MUSIC_VOLUME: Final[float] = 0.35
+DEFAULT_SFX_VOLUME: Final[float] = 0.65
+VOLUME_STEP: Final[float] = 0.05
+MUSIC_DUCK_FACTOR: Final[float] = 0.45  # Subtle dip while match is paused
+MUSIC_FILES: Final[tuple[str, ...]] = (
+    "bg_music.ogg",
+    "bg_music.wav",
+    "bg_music.mp3",
+)
 SFX_FILES: Final[dict[str, tuple[str, ...]]] = {
     "paddle_hit": (
         "paddle_hit_1.wav",
