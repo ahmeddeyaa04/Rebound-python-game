@@ -1,5 +1,6 @@
 """Ball entity with sub-stepped tunneling prevention, spin bounces, and dynamic resizing."""
 
+from collections import deque
 from dataclasses import dataclass
 import math
 import random
@@ -10,11 +11,19 @@ import pygame
 from config import (
     BALL_BASE_RADIUS,
     BALL_BASE_SPEED,
+    BALL_GLOW_MAX_ALPHA,
+    BALL_GLOW_MIN_ALPHA,
+    BALL_GLOW_RADIUS_MULT,
     BALL_MAX_BOUNCE_ANGLE_DEG,
     BALL_MAX_SPEED,
     BALL_MIN_SERVE_ANGLE_DEG,
     BALL_SERVE_ANGLE_DEG,
     BALL_SPEED_INCREMENT,
+    BALL_TRAIL_COLOR_END,
+    BALL_TRAIL_COLOR_START,
+    BALL_TRAIL_LENGTH,
+    BALL_TRAIL_MAX_ALPHA,
+    BALL_TRAIL_MIN_ALPHA,
     BASE_HEIGHT,
     BASE_WIDTH,
     COLOR_BALL,
@@ -25,6 +34,19 @@ from config import (
 from entities.paddle import Paddle
 
 
+def _lerp_color(
+    start: tuple[int, int, int],
+    end: tuple[int, int, int],
+    t: float,
+) -> tuple[int, int, int]:
+    """Linearly interpolate between two RGB colors for t in [0.0, 1.0]."""
+    return (
+        round(start[0] + (end[0] - start[0]) * t),
+        round(start[1] + (end[1] - start[1]) * t),
+        round(start[2] + (end[2] - start[2]) * t),
+    )
+
+
 @dataclass(slots=True)
 class BallUpdateResult:
     """Events generated during a single ball physics update."""
@@ -33,6 +55,7 @@ class BallUpdateResult:
     wall_hit: bool = False
     scorer: Literal["p1", "p2"] | None = None
     hit_pos: tuple[float, float] | None = None
+    hit_side: Literal["left", "right", "top", "bottom"] | None = None
 
 
 class Ball:
@@ -53,7 +76,31 @@ class Ball:
         self.vel: pygame.Vector2 = pygame.Vector2(0.0, 0.0)
         self.speed: float = self.base_speed
         self.rally_count: int = 0
+        self._trail: deque[tuple[float, float]] = deque(maxlen=BALL_TRAIL_LENGTH)
+
+        self._glow_radius: int = 1
+        self._glow_surface: pygame.Surface = pygame.Surface((1, 1), pygame.SRCALPHA)
+        self._trail_surface: pygame.Surface = pygame.Surface((1, 1), pygame.SRCALPHA)
+        self._last_glow_key: tuple[int, tuple[int, int, int], int] | None = None
+
+        self._rebuild_fx_surfaces()
         self.reset()
+
+    @property
+    def speed_ratio(self) -> float:
+        """Normalized speed in [0.0, 1.0] scaled accurately to current window dimensions."""
+        speed_span = max(1.0, self.max_speed - self.base_speed)
+        return max(0.0, min(1.0, (self.speed - self.base_speed) / speed_span))
+
+    def _rebuild_fx_surfaces(self) -> None:
+        """Allocate reusable glow and trail scratch surfaces for the current radius."""
+        self._glow_radius = max(self.radius + 4, round(self.radius * BALL_GLOW_RADIUS_MULT))
+        glow_size = self._glow_radius * 2
+        self._glow_surface = pygame.Surface((glow_size, glow_size), pygame.SRCALPHA)
+
+        trail_size = max(2, self.radius * 2)
+        self._trail_surface = pygame.Surface((trail_size, trail_size), pygame.SRCALPHA)
+        self._last_glow_key = None
 
     @staticmethod
     def _compute_radius(win_w: int, win_h: int) -> int:
@@ -106,11 +153,19 @@ class Ball:
         else:
             self.speed = self.base_speed
 
+        # Rescale trail points proportionally so streaks never jump or drift
+        self._trail = deque(
+            ((x * scale_x, y * scale_y) for x, y in self._trail),
+            maxlen=BALL_TRAIL_LENGTH,
+        )
+        self._rebuild_fx_surfaces()
+
     def reset(self, serve_direction: Literal[-1, 1] | None = None) -> None:
-        """Center the ball, reset speed/rally, and launch toward serve_direction."""
+        """Center the ball, reset speed/rally, clear trail, and launch toward serve_direction."""
         self.pos.update(self.win_w / 2.0, self.win_h / 2.0)
         self.speed = self.base_speed
         self.rally_count = 0
+        self._trail.clear()
 
         dir_x = serve_direction if serve_direction in (-1, 1) else random.choice((-1, 1))
         vertical_sign = random.choice((-1, 1))
@@ -130,6 +185,9 @@ class Ball:
         if dt <= 0.0:
             return result
 
+        # Store current center before advancing so the fading trail lags cleanly behind
+        self._trail.append((self.pos.x, self.pos.y))
+
         # Sub-step so each step travels at most half the ball's radius
         max_step_distance = max(1.0, self.radius * 0.5)
         travel_distance = self.vel.length() * dt
@@ -144,22 +202,28 @@ class Ball:
                 self.pos.y = float(self.radius)
                 self.vel.y = abs(self.vel.y)
                 result.wall_hit = True
-                result.hit_pos = (self.pos.x, self.pos.y - self.radius)
+                if not result.paddle_hit:
+                    result.hit_pos = (self.pos.x, self.pos.y - self.radius)
+                    result.hit_side = "top"
             elif self.pos.y + self.radius >= self.win_h:
                 self.pos.y = float(self.win_h - self.radius)
                 self.vel.y = -abs(self.vel.y)
                 result.wall_hit = True
-                result.hit_pos = (self.pos.x, self.pos.y + self.radius)
+                if not result.paddle_hit:
+                    result.hit_pos = (self.pos.x, self.pos.y + self.radius)
+                    result.hit_side = "bottom"
 
             # Paddle collisions (guarded by horizontal travel direction)
             if self.vel.x < 0.0 and self.rect.colliderect(left_paddle.rect):
                 self._bounce_off_paddle(left_paddle, outgoing_dir=1)
                 result.paddle_hit = True
                 result.hit_pos = (left_paddle.rect.right, self.pos.y)
+                result.hit_side = "left"
             elif self.vel.x > 0.0 and self.rect.colliderect(right_paddle.rect):
                 self._bounce_off_paddle(right_paddle, outgoing_dir=-1)
                 result.paddle_hit = True
                 result.hit_pos = (right_paddle.rect.left, self.pos.y)
+                result.hit_side = "right"
 
             # Goal detection
             if self.pos.x + self.radius < 0.0:
@@ -192,11 +256,58 @@ class Ball:
         self.vel.x = outgoing_dir * math.cos(bounce_angle) * self.speed
         self.vel.y = math.sin(bounce_angle) * self.speed
 
+    def _update_glow_surface(self, color: tuple[int, int, int], max_alpha: int) -> None:
+        """Refresh cached layered glow surface only when color or alpha meaningfully shifts."""
+        key = (self._glow_radius, color, max_alpha)
+        if key == self._last_glow_key:
+            return
+        self._last_glow_key = key
+
+        self._glow_surface.fill((0, 0, 0, 0))
+        center = (self._glow_radius, self._glow_radius)
+        layers = 3
+        for layer in range(layers, 0, -1):
+            t = layer / layers
+            r = max(self.radius + 1, round(self.radius + (self._glow_radius - self.radius) * t))
+            alpha = max(1, round(max_alpha * (1.0 - t * 0.72) / layers * 1.9))
+            pygame.draw.circle(self._glow_surface, (*color, min(255, alpha)), center, r)
+
     def draw(self, surface: pygame.Surface) -> None:
-        """Render the ball."""
-        pygame.draw.circle(
-            surface,
-            COLOR_BALL,
-            (round(self.pos.x), round(self.pos.y)),
-            self.radius,
+        """Render fading speed-colored motion trail, outer glow, and crisp ball core."""
+        speed_t = self.speed_ratio
+        fx_color = _lerp_color(BALL_TRAIL_COLOR_START, BALL_TRAIL_COLOR_END, speed_t)
+
+        # Draw motion trail from oldest to newest
+        trail_count = len(self._trail)
+        if trail_count > 0:
+            center_offset = self.radius
+            for idx, (tx, ty) in enumerate(self._trail):
+                t = (idx + 1) / trail_count
+                alpha = round(
+                    BALL_TRAIL_MIN_ALPHA + (BALL_TRAIL_MAX_ALPHA - BALL_TRAIL_MIN_ALPHA) * (t * t)
+                )
+                r = max(1, round(self.radius * (0.35 + 0.6 * t)))
+                self._trail_surface.fill((0, 0, 0, 0))
+                pygame.draw.circle(
+                    self._trail_surface,
+                    (*fx_color, alpha),
+                    (center_offset, center_offset),
+                    r,
+                )
+                surface.blit(
+                    self._trail_surface,
+                    (round(tx) - center_offset, round(ty) - center_offset),
+                )
+
+        # Draw subtle speed-scaled outer glow
+        glow_alpha = round(
+            BALL_GLOW_MIN_ALPHA + (BALL_GLOW_MAX_ALPHA - BALL_GLOW_MIN_ALPHA) * speed_t
         )
+        self._update_glow_surface(fx_color, glow_alpha)
+        bx = round(self.pos.x)
+        by = round(self.pos.y)
+        surface.blit(self._glow_surface, (bx - self._glow_radius, by - self._glow_radius))
+
+        # Crisp core ball (white tinting lightly warmer at high rally speed)
+        core_color = _lerp_color(COLOR_BALL, (255, 240, 210), speed_t)
+        pygame.draw.circle(surface, core_color, (bx, by), self.radius)

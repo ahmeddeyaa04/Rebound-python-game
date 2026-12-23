@@ -2,6 +2,7 @@
 
 from enum import Enum, auto
 import math
+import random
 from typing import Literal
 
 import pygame
@@ -13,6 +14,7 @@ from config import (
     BASE_HEIGHT,
     BASE_WIDTH,
     COLOR_ACCENT,
+    COLOR_BALL,
     COLOR_BG,
     COLOR_NET,
     COLOR_OVERLAY_BG,
@@ -35,6 +37,9 @@ from config import (
     FONT_MENU_RATIO,
     FONT_TITLE_RATIO,
     FONT_WATERMARK_RATIO,
+    HITSTOP_GOAL,
+    HITSTOP_PADDLE_MAX,
+    HITSTOP_PADDLE_MIN,
     MIN_FONT_BANNER,
     MIN_FONT_COUNTDOWN,
     MIN_FONT_HUD,
@@ -50,9 +55,24 @@ from config import (
     NET_DASH_GAP_RATIO,
     NET_DASH_HEIGHT_RATIO,
     NET_WIDTH_RATIO,
+    PARTICLE_BASE_RADIUS_MAX,
+    PARTICLE_BASE_RADIUS_MIN,
+    PARTICLE_BASE_SPEED_MAX,
+    PARTICLE_BASE_SPEED_MIN,
+    PARTICLE_GOAL_COUNT,
+    PARTICLE_LIFETIME_MAX,
+    PARTICLE_LIFETIME_MIN,
+    PARTICLE_PADDLE_COUNT,
+    PARTICLE_WALL_COUNT,
+    SHAKE_GOAL_DURATION,
+    SHAKE_GOAL_INTENSITY,
+    SHAKE_PADDLE_DURATION,
+    SHAKE_PADDLE_MAX,
+    SHAKE_PADDLE_MIN,
     WIN_SCORE,
     WINDOW_TITLE,
 )
+from effects import ParticleSystem, ScreenFX
 from entities import Ball, Paddle
 from entities.ball import BallUpdateResult
 
@@ -102,6 +122,8 @@ class GameState:
             win_h=self.win_h,
         )
         self.ball: Ball = Ball(win_w=self.win_w, win_h=self.win_h)
+        self.particles: ParticleSystem = ParticleSystem(win_w=self.win_w, win_h=self.win_h)
+        self.screen_fx: ScreenFX = ScreenFX(win_w=self.win_w, win_h=self.win_h)
 
         self.phase: GamePhase = GamePhase.MENU
         self.mode: GameMode = GameMode.SINGLE_PLAYER
@@ -127,6 +149,7 @@ class GameState:
         self._difficulty_rects: dict[str, pygame.Rect] = {}
         self._overlay: pygame.Surface = pygame.Surface((1, 1), pygame.SRCALPHA)
         self._hint_strip: pygame.Surface = pygame.Surface((1, 1), pygame.SRCALPHA)
+        self._scene_surface: pygame.Surface = pygame.Surface((1, 1))
 
         self._rebuild_fonts()
         self._rebuild_layout()
@@ -181,6 +204,7 @@ class GameState:
 
         self._overlay = pygame.Surface((self.win_w, self.win_h), pygame.SRCALPHA)
         self._overlay.fill(COLOR_OVERLAY_BG)
+        self._scene_surface = pygame.Surface((self.win_w, self.win_h))
 
         self._hint_strip_height = max(24, round(self.win_h * 0.06))
         self._hint_strip = pygame.Surface((self.win_w, self._hint_strip_height), pygame.SRCALPHA)
@@ -211,6 +235,8 @@ class GameState:
         self.left_paddle.resize(new_w, new_h, scale_x, scale_y)
         self.right_paddle.resize(new_w, new_h, scale_x, scale_y)
         self.ball.resize(new_w, new_h, scale_x, scale_y)
+        self.particles.resize(new_w, new_h, scale_x, scale_y)
+        self.screen_fx.resize(new_w, new_h)
 
         # Ensure resizing mid-rally cannot leave the ball trapped inside a paddle
         if self.ball.rect.colliderect(self.left_paddle.rect):
@@ -316,6 +342,8 @@ class GameState:
         self.winner = None
         self.left_paddle.reset()
         self.right_paddle.reset()
+        self.particles.clear()
+        self.screen_fx.reset()
         self._begin_countdown(serve_direction=None)
 
     def return_to_menu(self) -> None:
@@ -329,6 +357,8 @@ class GameState:
         self.left_paddle.reset()
         self.right_paddle.reset()
         self.ball.reset()
+        self.particles.clear()
+        self.screen_fx.reset()
 
     def _begin_countdown(self, serve_direction: Literal[-1, 1] | None) -> None:
         """Center the ball and start the brief serve countdown."""
@@ -337,16 +367,101 @@ class GameState:
         self.countdown_timer = COUNTDOWN_DURATION
         self.phase = GamePhase.COUNTDOWN
 
+    def _trigger_impact_fx(self, result: BallUpdateResult) -> None:
+        """Spawn directional spark bursts, hitstop, and micro screen shake from ball events."""
+        speed_t = self.ball.speed_ratio
+
+        if result.paddle_hit and result.hit_pos is not None:
+            hx, hy = result.hit_pos
+            if result.hit_side == "left":
+                color = COLOR_P1
+                angle_range = (-math.pi * 0.42, math.pi * 0.42)
+            else:
+                color = COLOR_P2
+                angle_range = (math.pi * 0.58, math.pi * 1.42)
+
+            self.particles.emit_burst(
+                hx,
+                hy,
+                random.randint(*PARTICLE_PADDLE_COUNT),
+                color,
+                speed_range=(
+                    PARTICLE_BASE_SPEED_MIN * (0.9 + 0.35 * speed_t),
+                    PARTICLE_BASE_SPEED_MAX * (0.9 + 0.45 * speed_t),
+                ),
+                angle_range=angle_range,
+            )
+            hitstop = HITSTOP_PADDLE_MIN + (HITSTOP_PADDLE_MAX - HITSTOP_PADDLE_MIN) * speed_t
+            shake = SHAKE_PADDLE_MIN + (SHAKE_PADDLE_MAX - SHAKE_PADDLE_MIN) * speed_t
+            self.screen_fx.trigger_hitstop(hitstop)
+            self.screen_fx.trigger_shake(shake, SHAKE_PADDLE_DURATION)
+
+        if result.wall_hit:
+            if not result.paddle_hit and result.hit_pos is not None:
+                wx, wy = result.hit_pos
+            else:
+                wx = self.ball.pos.x
+                wy = 0.0 if self.ball.pos.y <= self.win_h * 0.5 else float(self.win_h)
+
+            if wy <= self.win_h * 0.5:
+                angle_range = (math.pi * 0.12, math.pi * 0.88)
+            else:
+                angle_range = (-math.pi * 0.88, -math.pi * 0.12)
+
+            self.particles.emit_burst(
+                wx,
+                wy,
+                random.randint(*PARTICLE_WALL_COUNT),
+                COLOR_BALL,
+                speed_range=(PARTICLE_BASE_SPEED_MIN * 0.7, PARTICLE_BASE_SPEED_MAX * 0.7),
+                size_range=(PARTICLE_BASE_RADIUS_MIN * 0.85, PARTICLE_BASE_RADIUS_MAX * 0.85),
+                angle_range=angle_range,
+            )
+
+        if result.scorer is not None:
+            gy = max(10.0, min(float(self.win_h - 10), self.ball.pos.y))
+            if result.scorer == "p1":
+                gx = float(self.win_w - 2)
+                color = COLOR_P1
+                angle_range = (math.pi * 0.55, math.pi * 1.45)
+            else:
+                gx = 2.0
+                color = COLOR_P2
+                angle_range = (-math.pi * 0.45, math.pi * 0.45)
+
+            self.particles.emit_burst(
+                gx,
+                gy,
+                random.randint(*PARTICLE_GOAL_COUNT),
+                color,
+                speed_range=(PARTICLE_BASE_SPEED_MIN * 1.25, PARTICLE_BASE_SPEED_MAX * 1.45),
+                lifetime_range=(PARTICLE_LIFETIME_MIN * 1.15, PARTICLE_LIFETIME_MAX * 1.25),
+                size_range=(PARTICLE_BASE_RADIUS_MIN * 1.1, PARTICLE_BASE_RADIUS_MAX * 1.2),
+                angle_range=angle_range,
+            )
+            self.screen_fx.trigger_hitstop(HITSTOP_GOAL)
+            self.screen_fx.trigger_shake(SHAKE_GOAL_INTENSITY, SHAKE_GOAL_DURATION)
+
     def update(self, dt: float, keys: pygame.key.ScancodeWrapper) -> BallUpdateResult | None:
         """Advance active simulation state by dt seconds."""
         if dt <= 0.0:
             return None
 
-        if self.phase in (GamePhase.MENU, GamePhase.PAUSED, GamePhase.GAME_OVER):
+        if self.phase in (GamePhase.MENU, GamePhase.PAUSED):
             return None
 
         if self._skip_next_dt:
             self._skip_next_dt = False
+            return None
+
+        if self.phase == GamePhase.GAME_OVER:
+            self.screen_fx.update(dt)
+            self.particles.update(dt)
+            return None
+
+        hitstop_active = self.screen_fx.update(dt)
+        self.particles.update(dt)
+        if hitstop_active:
             return None
 
         # Allow players to position paddles immediately during countdown & play
@@ -386,6 +501,9 @@ class GameState:
         if self.ball.rally_count > self.longest_rally:
             self.longest_rally = self.ball.rally_count
 
+        if result.paddle_hit or result.wall_hit or result.scorer is not None:
+            self._trigger_impact_fx(result)
+
         if result.scorer == "p1":
             self.p1_score += 1
             if self.p1_score >= WIN_SCORE:
@@ -403,8 +521,8 @@ class GameState:
 
         return result
 
-    def render(self, surface: pygame.Surface) -> None:
-        """Draw the arena, entities, HUD, and active state overlay."""
+    def _draw_world(self, surface: pygame.Surface) -> None:
+        """Render background, court net, score watermarks, entities, and particles."""
         surface.fill(COLOR_BG)
         self._draw_center_net(surface)
 
@@ -414,6 +532,17 @@ class GameState:
         self.left_paddle.draw(surface)
         self.right_paddle.draw(surface)
         self.ball.draw(surface)
+        self.particles.draw(surface)
+
+    def render(self, surface: pygame.Surface) -> None:
+        """Draw the shake-enabled world followed by crisp unshaken HUD and overlays."""
+        offset = (0, 0) if self.phase == GamePhase.MENU else self.screen_fx.get_offset()
+        if offset != (0, 0):
+            self._draw_world(self._scene_surface)
+            surface.fill(COLOR_BG)
+            surface.blit(self._scene_surface, offset)
+        else:
+            self._draw_world(surface)
 
         if self.phase == GamePhase.MENU:
             self._draw_menu(surface)

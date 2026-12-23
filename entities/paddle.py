@@ -18,6 +18,8 @@ from config import (
     MIN_PADDLE_WIDTH,
     PADDLE_ACCEL,
     PADDLE_DECEL,
+    PADDLE_GLOW_LAYERS,
+    PADDLE_GLOW_MAX_ALPHA,
     PADDLE_HEIGHT_RATIO,
     PADDLE_MARGIN_RATIO,
     PADDLE_MAX_SPEED,
@@ -62,6 +64,9 @@ class Paddle:
         self.vy: float = 0.0
         self._ai_target_y: float = y + height / 2.0
         self._ai_reaction_timer: float = 0.0
+        self._glow_pad: int = 0
+        self._glow_surface: pygame.Surface = pygame.Surface((1, 1), pygame.SRCALPHA)
+        self._rebuild_glow_surface()
 
     @staticmethod
     def _compute_dimensions(win_w: int, win_h: int) -> tuple[int, int, int]:
@@ -100,6 +105,7 @@ class Paddle:
         self.vy = max(-self.max_speed, min(self.max_speed, self.vy * scale_y))
         self._ai_target_y = max(0.0, min(float(win_h), rel_ai_y * win_h))
         self._clamp_to_screen()
+        self._rebuild_glow_surface()
 
     def move(self, direction: float, dt: float, max_speed: float | None = None) -> None:
         """Update vertical velocity and position with smooth acceleration and clamping."""
@@ -192,8 +198,42 @@ class Paddle:
         self._ai_target_y = self.initial_y + self.rect.height / 2.0
         self._ai_reaction_timer = 0.0
 
+    def _rebuild_glow_surface(self) -> None:
+        """Build a cached layered neon glow surface scaled to the paddle dimensions."""
+        w = max(1, round(self.rect.width))
+        h = max(1, round(self.rect.height))
+        pad = max(4, round(self.rect.width * 0.85))
+        self._glow_pad = pad
+
+        surf = pygame.Surface((w + pad * 2, h + pad * 2), pygame.SRCALPHA)
+        base_radius = max(2, round(w * 0.25))
+
+        for layer in range(PADDLE_GLOW_LAYERS, 0, -1):
+            t = layer / PADDLE_GLOW_LAYERS
+            layer_pad = max(1, round(pad * t))
+            alpha = max(1, round(PADDLE_GLOW_MAX_ALPHA * (1.0 - t * 0.72) / PADDLE_GLOW_LAYERS * 1.8))
+            layer_rect = pygame.Rect(
+                pad - layer_pad,
+                pad - layer_pad,
+                w + layer_pad * 2,
+                h + layer_pad * 2,
+            )
+            pygame.draw.rect(
+                surf,
+                (*self.color, min(255, alpha)),
+                layer_rect,
+                border_radius=base_radius + layer_pad // 2,
+            )
+
+        self._glow_surface = surf
+
     def draw(self, surface: pygame.Surface) -> None:
-        """Draw the paddle matching its exact collision rect 1:1."""
+        """Draw layered neon glow behind the paddle matching its exact collision rect 1:1."""
+        surface.blit(
+            self._glow_surface,
+            (round(self.rect.x) - self._glow_pad, round(self.rect.y) - self._glow_pad),
+        )
+
         outer_radius = max(2, round(self.rect.width * 0.25))
         pygame.draw.rect(surface, self.color, self.rect, border_radius=outer_radius)
 

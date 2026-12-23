@@ -27,3 +27,6 @@ tempCodeRunnerFile.*
 .vscode/
 Thumbs.db
 Desktop.ini
+
+# handover files
+HANDOVER.md

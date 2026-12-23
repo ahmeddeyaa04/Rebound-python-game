@@ -93,6 +93,40 @@ BALL_MAX_BOUNCE_ANGLE_DEG: Final[float] = 60.0
 BALL_MIN_SERVE_ANGLE_DEG: Final[float] = 6.0
 BALL_SERVE_ANGLE_DEG: Final[float] = 25.0
 
+# Visual FX (Step 3 — scaled proportionally to window size)
+BALL_TRAIL_LENGTH: Final[int] = 10
+BALL_TRAIL_COLOR_START: Final[tuple[int, int, int]] = (255, 255, 255)
+BALL_TRAIL_COLOR_END: Final[tuple[int, int, int]] = (255, 175, 45)
+BALL_TRAIL_MIN_ALPHA: Final[int] = 24
+BALL_TRAIL_MAX_ALPHA: Final[int] = 140
+BALL_GLOW_RADIUS_MULT: Final[float] = 2.6
+BALL_GLOW_MIN_ALPHA: Final[int] = 36
+BALL_GLOW_MAX_ALPHA: Final[int] = 115
+
+PADDLE_GLOW_LAYERS: Final[int] = 3
+PADDLE_GLOW_MAX_ALPHA: Final[int] = 68
+
+PARTICLE_PADDLE_COUNT: Final[tuple[int, int]] = (12, 15)
+PARTICLE_WALL_COUNT: Final[tuple[int, int]] = (6, 8)
+PARTICLE_GOAL_COUNT: Final[tuple[int, int]] = (20, 24)
+PARTICLE_LIFETIME_MIN: Final[float] = 0.25
+PARTICLE_LIFETIME_MAX: Final[float] = 0.35
+PARTICLE_DRAG: Final[float] = 4.5
+PARTICLE_BASE_SPEED_MIN: Final[float] = 110.0  # px/s at reference resolution
+PARTICLE_BASE_SPEED_MAX: Final[float] = 340.0  # px/s at reference resolution
+PARTICLE_BASE_RADIUS_MIN: Final[float] = 2.0   # px at reference resolution
+PARTICLE_BASE_RADIUS_MAX: Final[float] = 4.5   # px at reference resolution
+PARTICLE_MAX_ACTIVE: Final[int] = 160
+
+HITSTOP_PADDLE_MIN: Final[float] = 0.025  # seconds (25 ms)
+HITSTOP_PADDLE_MAX: Final[float] = 0.040  # seconds (40 ms)
+HITSTOP_GOAL: Final[float] = 0.042        # seconds (42 ms)
+SHAKE_PADDLE_MIN: Final[float] = 3.0      # px at reference resolution
+SHAKE_PADDLE_MAX: Final[float] = 5.0      # px at reference resolution
+SHAKE_PADDLE_DURATION: Final[float] = 0.15
+SHAKE_GOAL_INTENSITY: Final[float] = 6.0  # px at reference resolution
+SHAKE_GOAL_DURATION: Final[float] = 0.22
+
 # Font Ratios (relative to window height, scaled by min aspect factor, with min clamps)
 FONT_TITLE_RATIO: Final[float] = 76 / BASE_HEIGHT
 MIN_FONT_TITLE: Final[int] = 28
