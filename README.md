@@ -163,10 +163,8 @@ Ping Pong/
 │   ├── wall_bounce_*.wav# 5 shuffled wall bounce SFX variations
 │   ├── score_*.wav      # 5 shuffled point chime variations
 │   └── win_*.wav        # 3 shuffled match victory fanfares
-├── docs/
-│   └── media/           # README screenshots & gameplay GIF
-├── ping_pong.py         # Legacy turtle implementation (kept untouched)
-└── test_game.py         # Legacy test script (kept untouched)
+└── docs/
+    └── media/           # README screenshots & gameplay GIF
 ```
 
 ---
