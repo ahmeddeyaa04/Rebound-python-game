@@ -1,0 +1,152 @@
+"""Unit tests for GameState match rules, scoring, rematch reset, and pause/resume."""
+
+from collections import defaultdict
+from typing import Literal
+
+import pygame
+import pytest
+
+from config import WIN_SCORE
+from core import GameMode, GamePhase, GameState
+
+_NO_KEYS: defaultdict[int, bool] = defaultdict(bool)
+
+
+def _key_event(key: int) -> pygame.event.Event:
+    """Build a discrete Pygame KEYDOWN event."""
+    return pygame.event.Event(pygame.KEYDOWN, key=key)
+
+
+def _score_goal(state: GameState, scorer: Literal["p1", "p2"]) -> None:
+    """Force the ball across the opposing goal line during PLAYING."""
+    state.phase = GamePhase.PLAYING
+    state.screen_fx.reset()
+    state._skip_next_dt = False
+    if scorer == "p1":
+        state.ball.pos.update(state.win_w - 2.0, state.win_h / 2.0)
+        state.ball.vel.update(400.0, 0.0)
+    else:
+        state.ball.pos.update(2.0, state.win_h / 2.0)
+        state.ball.vel.update(-400.0, 0.0)
+    state.ball.speed = 400.0
+    result = state.update(0.05, _NO_KEYS)
+    assert result is not None
+    assert result.scorer == scorer
+
+
+@pytest.mark.parametrize(
+    ("scorer", "expected_serve_dir"),
+    [
+        ("p1", 1),
+        ("p2", -1),
+    ],
+)
+def test_serve_toward_conceding_player(
+    scorer: Literal["p1", "p2"],
+    expected_serve_dir: int,
+) -> None:
+    """After a non-winning point, the next countdown serves toward who conceded."""
+    state = GameState()
+    state.start_match(GameMode.TWO_PLAYER)
+
+    _score_goal(state, scorer)
+
+    assert state.phase == GamePhase.COUNTDOWN
+    assert state.pending_serve_dir == expected_serve_dir
+    assert (state.ball.vel.x > 0.0) if expected_serve_dir == 1 else (state.ball.vel.x < 0.0)
+    assert state.p1_score == (1 if scorer == "p1" else 0)
+    assert state.p2_score == (1 if scorer == "p2" else 0)
+
+
+@pytest.mark.parametrize("scorer", ["p1", "p2"])
+def test_reach_win_score_ends_match(scorer: Literal["p1", "p2"]) -> None:
+    """Reaching WIN_SCORE transitions to GAME_OVER and records the winner."""
+    state = GameState()
+    state.start_match(GameMode.TWO_PLAYER)
+
+    for _ in range(WIN_SCORE - 1):
+        _score_goal(state, scorer)
+        assert state.phase == GamePhase.COUNTDOWN
+        assert state.winner is None
+
+    _score_goal(state, scorer)
+
+    assert state.phase == GamePhase.GAME_OVER
+    assert state.winner == scorer
+    assert (state.p1_score if scorer == "p1" else state.p2_score) == WIN_SCORE
+
+
+@pytest.mark.parametrize("rematch_key", [pygame.K_r, pygame.K_RETURN, pygame.K_SPACE])
+def test_rematch_resets_match_and_preserves_mode_and_difficulty(rematch_key: int) -> None:
+    """Triggering a rematch from GAME_OVER resets scores/stats/paddles and keeps settings."""
+    state = GameState()
+    state.selected_difficulty = "hard"
+    state.start_match(GameMode.SINGLE_PLAYER)
+
+    _score_goal(state, "p2")
+    for _ in range(WIN_SCORE):
+        _score_goal(state, "p1")
+    assert state.phase == GamePhase.GAME_OVER
+
+    state.longest_rally = 7
+    state.left_paddle.rect.y = 0.0
+    state.right_paddle.rect.y = 0.0
+
+    keep_running = state.handle_event(_key_event(rematch_key))
+
+    assert keep_running is True
+    assert state.phase == GamePhase.COUNTDOWN
+    assert state.mode == GameMode.SINGLE_PLAYER
+    assert state.selected_difficulty == "hard"
+    assert state.p1_score == 0
+    assert state.p2_score == 0
+    assert state.longest_rally == 0
+    assert state.winner is None
+    assert state.left_paddle.rect.y == pytest.approx(state.left_paddle.initial_y)
+    assert state.right_paddle.rect.y == pytest.approx(state.right_paddle.initial_y)
+
+
+def test_pause_and_resume_from_playing() -> None:
+    """Pausing during PLAYING freezes ball physics and resuming restores PLAYING."""
+    state = GameState()
+    state.start_match(GameMode.TWO_PLAYER)
+    state.phase = GamePhase.PLAYING
+    state.ball.pos.update(state.win_w / 2.0, state.win_h / 2.0)
+    state.ball.vel.update(300.0, 0.0)
+    saved_pos = state.ball.pos.copy()
+
+    assert state.handle_event(_key_event(pygame.K_p)) is True
+    assert state.phase == GamePhase.PAUSED
+    assert state.update(0.05, _NO_KEYS) is None
+    assert state.ball.pos == saved_pos
+
+    assert state.handle_event(_key_event(pygame.K_p)) is True
+    assert state.phase == GamePhase.PLAYING
+    # First update after resume intentionally skips dt spike.
+    assert state.update(0.05, _NO_KEYS) is None
+    assert state.ball.pos == saved_pos
+
+    state.update(0.05, _NO_KEYS)
+    assert state.ball.pos.x > saved_pos.x
+
+
+def test_pause_and_resume_from_countdown() -> None:
+    """Pausing during COUNTDOWN freezes the timer and resuming restores COUNTDOWN."""
+    state = GameState()
+    state.start_match(GameMode.TWO_PLAYER)
+    assert state.phase == GamePhase.COUNTDOWN
+    saved_timer = state.countdown_timer
+
+    assert state.handle_event(_key_event(pygame.K_ESCAPE)) is True
+    assert state.phase == GamePhase.PAUSED
+    assert state.update(0.05, _NO_KEYS) is None
+    assert state.countdown_timer == saved_timer
+
+    assert state.handle_event(_key_event(pygame.K_RETURN)) is True
+    assert state.phase == GamePhase.COUNTDOWN
+    # First update after resume intentionally skips dt spike.
+    assert state.update(0.05, _NO_KEYS) is None
+    assert state.countdown_timer == saved_timer
+
+    state.update(0.05, _NO_KEYS)
+    assert state.countdown_timer < saved_timer
