@@ -61,7 +61,7 @@ PADDLE_MAX_SPEED: Final[float] = 560.0   # px/s at BASE_HEIGHT
 PADDLE_ACCEL: Final[float] = 4200.0      # px/s^2 at BASE_HEIGHT
 PADDLE_DECEL: Final[float] = 4800.0      # px/s^2 at BASE_HEIGHT
 
-# AI Tuning (1P Mode — baseline values scaled dynamically with window height)
+# AI Tuning (Single Mode — baseline values scaled dynamically with window height)
 AI_RETURN_SPEED: Final[float] = 240.0    # Calm drift back to center
 DEFAULT_AI_DIFFICULTY: Final[str] = "medium"
 AI_DIFFICULTY_ORDER: Final[tuple[str, ...]] = ("easy", "medium", "hard")

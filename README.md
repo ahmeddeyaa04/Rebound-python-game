@@ -28,13 +28,13 @@
 - **Impact Feedback:** Directional spark bursts on paddle hits, wall bounces, and goals, paired with brief hitstop freeze frames (`25–42 ms`) and world-only micro screen shake so the HUD stays rock-solid.
 
 ### Gameplay & AI
-- **Two Modes:** **1P vs AI** and **2P Local** multiplayer (first to **5 points** wins).
+- **Two Modes:** **Single Mode** (vs AI) and **Multiplayer Mode** (first to **5 points** wins).
 - **Three Difficulty Presets:** Each preset scales both AI tracking behavior *and* ball pace:
 
   | Difficulty | AI Speed | AI Reaction | Serve Speed | Hit Ramp | Max Speed |
   |---|---:|---:|---:|---:|---:|
   | **Easy** | `320 px/s` | Relaxed | `370 px/s` | `+4%` | `760 px/s` |
-  | **Medium** *(also 2P default)* | `430 px/s` | Balanced | `440 px/s` | `+6%` | `980 px/s` |
+  | **Medium** *(also Multiplayer Mode default)* | `430 px/s` | Balanced | `440 px/s` | `+6%` | `980 px/s` |
   | **Hard** | `530 px/s` | Sharp | `520 px/s` | `+8%` | `1180 px/s` |
 
 - **Crisp Arcade Physics:** Frame-rate-independent delta-time loop (`MAX_DT = 0.05 s`), smooth paddle acceleration/deceleration, sub-stepped collision detection (zero tunneling), randomized serve angles (`6°–25°`), and `±60°` spin bounces based on paddle contact point.
@@ -55,14 +55,14 @@
 
 | Context | Key(s) / Action | Action |
 |---|---|---|
-| **Main Menu** | `W`/`S` or `↑`/`↓` | Navigate buttons (`1P vs AI`, `2P Local`, `Sound Settings`) |
-| **Main Menu (1P)** | `A`/`D`, `←`/`→`, or Click Pill | Select AI difficulty (`Easy` / `Medium` / `Hard`) |
-| **Main Menu** | `1` / `2` | Quick start **1P vs AI** / **2P Local** |
+| **Main Menu** | `W`/`S` or `↑`/`↓` | Navigate buttons (`Single Mode`, `Multiplayer Mode`, `Sound Settings`) |
+| **Main Menu (Single Mode)** | `A`/`D`, `←`/`→`, or Click Pill | Select AI difficulty (`Easy` / `Medium` / `Hard`) |
+| **Main Menu** | `1` / `2` | Quick start **Single Mode** / **Multiplayer Mode** |
 | **Main Menu** | `O` / Click button | Open **Sound Settings** |
 | **Main Menu** | `Enter` / `Space` / Click | Select highlighted option |
 | **Main Menu** | `Esc` | Quit |
 | **Gameplay** | `W` / `S` | Move Player 1 paddle (Cyan) |
-| **Gameplay (2P)** | `↑` / `↓` | Move Player 2 paddle (Magenta) |
+| **Gameplay (Multiplayer Mode)** | `↑` / `↓` | Move Player 2 paddle (Magenta) |
 | **Gameplay / Countdown** | `P` / `Esc` | Pause match |
 | **Gameplay / Countdown** | `R` | Restart match (keeps mode & difficulty) |
 | **Gameplay / Countdown** | `M` | Return to Main Menu |
@@ -174,7 +174,7 @@ Ping Pong/
 ### Tuning Gameplay & Visuals
 All key parameters live in [config.py](config.py):
 - **Palette:** `COLOR_BG`, `COLOR_P1`, `COLOR_P2`, `COLOR_BALL`, `COLOR_ACCENT`, `COLOR_NET`.
-- **Difficulty & Ball Speed:** Edit `AI_DIFFICULTIES` (`easy`, `medium`, `hard`) for AI tracking and per-difficulty ball serve/ramp/max speeds; edit `BALL_BASE_SPEED`, `BALL_SPEED_INCREMENT`, and `BALL_MAX_SPEED` for **2P Local** defaults.
+- **Difficulty & Ball Speed:** Edit `AI_DIFFICULTIES` (`easy`, `medium`, `hard`) for AI tracking and per-difficulty ball serve/ramp/max speeds; edit `BALL_BASE_SPEED`, `BALL_SPEED_INCREMENT`, and `BALL_MAX_SPEED` for **Multiplayer Mode** defaults.
 - **Visual Juice:** Tune `BALL_TRAIL_LENGTH`, particle counts/lifetimes/drag, `HITSTOP_*`, and `SHAKE_*`.
 - **Match Rules:** Adjust `WIN_SCORE`, `COUNTDOWN_DURATION`, and `COUNTDOWN_STEPS`.
 - **Default Audio Levels:** Adjust `DEFAULT_MUSIC_VOLUME` (`0.35`), `DEFAULT_SFX_VOLUME` (`0.65`), `VOLUME_STEP` (`0.05`), and `MUSIC_DUCK_FACTOR` (`0.45`).

@@ -96,8 +96,8 @@ class GamePhase(Enum):
 class GameMode(Enum):
     """Playable match modes."""
 
-    SINGLE_PLAYER = "1P vs AI"
-    TWO_PLAYER = "2P Local"
+    SINGLE_PLAYER = "Single Mode"
+    TWO_PLAYER = "Multiplayer Mode"
 
 
 class GameState:
@@ -225,7 +225,12 @@ class GameState:
         self._hint_strip.fill((0, 0, 18, 150))
 
         cx = self.win_w // 2
-        btn_w = max(150, round(290 * self.ui_scale))
+        pad_x = max(24, round(44 * self.ui_scale))
+        widest_label = max(
+            self._menu_font.size(f"> {option.value} <")[0] for option in self._MENU_OPTIONS
+        )
+        widest_label = max(widest_label, self._menu_font.size("> Sound Settings <")[0])
+        btn_w = max(round(290 * self.ui_scale), widest_label + pad_x)
         btn_h = max(26, round(46 * self.ui_scale))
         self._menu_button_rects = []
         for idx in range(3):
@@ -665,7 +670,7 @@ class GameState:
                 error_margin=self._active_ai_preset["error_margin"],
             )
         else:
-            # During countdown in 1P mode, gently glide AI back to center
+            # During countdown in Single Mode, gently glide AI back to center
             self.right_paddle.update_ai(
                 self.win_h / 2.0,
                 -1.0,
@@ -899,11 +904,11 @@ class GameState:
             opt_surf = self._menu_font.render(label, True, text_color)
             surface.blit(opt_surf, opt_surf.get_rect(center=button_rect.center))
 
-        # AI Difficulty selector (active for 1P vs AI, dimmed for 2P Local)
+        # AI Difficulty selector (active for Single Mode, dimmed for Multiplayer Mode)
         ai_active = self.mode == GameMode.SINGLE_PLAYER
         diff_heading_color = COLOR_TEXT_DIM if ai_active else (55, 65, 98)
         diff_heading = self._label_font.render(
-            "AI DIFFICULTY (A/D OR LEFT/RIGHT)" if ai_active else "AI DIFFICULTY (1P ONLY)",
+            "AI DIFFICULTY (A/D OR LEFT/RIGHT)" if ai_active else "AI DIFFICULTY (SINGLE MODE)",
             True,
             diff_heading_color,
         )
