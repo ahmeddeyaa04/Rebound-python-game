@@ -8,6 +8,7 @@ import pytest
 
 from config import WIN_SCORE
 from core import GameMode, GamePhase, GameState
+import core.game_state as game_state_module
 
 _NO_KEYS: defaultdict[int, bool] = defaultdict(bool)
 
@@ -150,3 +151,23 @@ def test_pause_and_resume_from_countdown() -> None:
 
     state.update(0.05, _NO_KEYS)
     assert state.countdown_timer < saved_timer
+
+
+def test_menu_subtitle_uses_win_score(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Menu subtitle reflects the configured WIN_SCORE value."""
+    monkeypatch.setattr(game_state_module, "WIN_SCORE", 3)
+    state = GameState()
+    rendered_texts: list[str] = []
+    real_font = state._hud_font
+
+    class _FontSpy:
+        def render(self, text: str, *args: object, **kwargs: object) -> pygame.Surface:
+            rendered_texts.append(text)
+            return real_font.render(text, *args, **kwargs)
+
+    state._hud_font = _FontSpy()  # type: ignore[assignment]
+    surface = pygame.Surface((state.win_w, state.win_h))
+    state.render(surface)
+
+    assert "FIRST TO 3 WINS" in rendered_texts
+    assert "FIRST TO 5 WINS" not in rendered_texts

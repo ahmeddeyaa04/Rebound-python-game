@@ -871,7 +871,7 @@ class GameState:
         surface.blit(shadow_surf, (title_rect.x + shadow_offset, title_rect.y + shadow_offset))
         surface.blit(title_surf, title_rect)
 
-        subtitle = self._hud_font.render("FIRST TO 5 WINS", True, COLOR_TEXT_DIM)
+        subtitle = self._hud_font.render(f"FIRST TO {WIN_SCORE} WINS", True, COLOR_TEXT_DIM)
         surface.blit(subtitle, subtitle.get_rect(center=(cx, round(self.win_h * 0.30))))
 
         # Mode & Sound selection buttons
