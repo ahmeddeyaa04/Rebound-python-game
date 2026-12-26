@@ -309,6 +309,11 @@ class GameState:
         if event.type == pygame.QUIT:
             return False
 
+        if event.type == pygame.WINDOWFOCUSLOST:
+            if self.phase in (GamePhase.COUNTDOWN, GamePhase.PLAYING):
+                self._pause_match()
+            return True
+
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             if self.phase == GamePhase.MENU:
                 self._handle_menu_click(event.pos)

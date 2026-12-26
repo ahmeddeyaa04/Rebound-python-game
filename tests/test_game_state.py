@@ -171,3 +171,34 @@ def test_menu_subtitle_uses_win_score(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert "FIRST TO 3 WINS" in rendered_texts
     assert "FIRST TO 5 WINS" not in rendered_texts
+
+
+@pytest.mark.parametrize("active_phase", [GamePhase.COUNTDOWN, GamePhase.PLAYING])
+def test_window_focus_lost_pauses_active_match(active_phase: GamePhase) -> None:
+    """WINDOWFOCUSLOST pauses the game during COUNTDOWN and PLAYING."""
+    state = GameState()
+    state.start_match(GameMode.TWO_PLAYER)
+    state.phase = active_phase
+
+    keep_running = state.handle_event(pygame.event.Event(pygame.WINDOWFOCUSLOST))
+
+    assert keep_running is True
+    assert state.phase == GamePhase.PAUSED
+    assert state._paused_from == active_phase
+
+
+@pytest.mark.parametrize(
+    "inactive_phase",
+    [GamePhase.MENU, GamePhase.PAUSED, GamePhase.AUDIO_SETTINGS, GamePhase.GAME_OVER],
+)
+def test_window_focus_lost_ignored_outside_active_match(inactive_phase: GamePhase) -> None:
+    """WINDOWFOCUSLOST does not alter phase outside COUNTDOWN and PLAYING."""
+    state = GameState()
+    state.phase = inactive_phase
+    state._paused_from = GamePhase.COUNTDOWN
+
+    keep_running = state.handle_event(pygame.event.Event(pygame.WINDOWFOCUSLOST))
+
+    assert keep_running is True
+    assert state.phase == inactive_phase
+    assert state._paused_from == GamePhase.COUNTDOWN
