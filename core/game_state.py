@@ -29,7 +29,6 @@ from config import (
     COLOR_TEXT,
     COLOR_TEXT_DIM,
     COUNTDOWN_DURATION,
-    COUNTDOWN_STEPS,
     DEFAULT_AI_DIFFICULTY,
     DEFAULT_HEIGHT,
     DEFAULT_WIDTH,
@@ -79,7 +78,7 @@ from core.audio import SoundManager
 from effects import ParticleSystem, ScreenFX
 from entities import Ball, Paddle
 from entities.ball import BallUpdateResult
-from ui import draw_menu
+from ui import draw_countdown, draw_hint_strip, draw_match_hud, draw_menu
 
 
 class GamePhase(Enum):
@@ -801,66 +800,46 @@ class GameState:
 
     def _draw_match_hud(self, surface: pygame.Surface, *, show_footer: bool = True) -> None:
         """Draw player tags, mode badge, and optional live rally footer."""
-        top_y = max(8, round(self.win_h * 0.026))
-        side_x = round(self.left_paddle.margin)
-
-        p1_label = self._label_font.render("P1", True, COLOR_P1)
         p2_text = (
             f"AI ({self.selected_difficulty.upper()})"
             if self.mode == GameMode.SINGLE_PLAYER
             else "P2"
         )
-        p2_label = self._label_font.render(p2_text, True, COLOR_P2)
-        mode_badge = self._label_font.render(self.mode.value.upper(), True, COLOR_TEXT_DIM)
-
-        surface.blit(p1_label, (side_x, top_y))
-        surface.blit(p2_label, (self.win_w - side_x - p2_label.get_width(), top_y))
-        surface.blit(mode_badge, (self.win_w // 2 - mode_badge.get_width() // 2, top_y))
-
-        if show_footer:
-            sfx_label = "OFF" if self.audio.muted else "ON"
-            hud_text = (
-                f"RALLY: {self.ball.rally_count} | "
-                f"[P] Pause [R] Restart [M] Menu [V] SFX:{sfx_label} [F11]"
-            )
-            hud_surf = self._hud_font.render(hud_text, True, COLOR_TEXT_DIM)
-            footer_y = self.win_h - hud_surf.get_height() - max(6, round(self.win_h * 0.017))
-            surface.blit(hud_surf, (self.win_w // 2 - hud_surf.get_width() // 2, footer_y))
+        draw_match_hud(
+            surface,
+            win_w=self.win_w,
+            win_h=self.win_h,
+            side_x=round(self.left_paddle.margin),
+            p2_text=p2_text,
+            mode_label=self.mode.value.upper(),
+            label_font=self._label_font,
+            hud_font=self._hud_font,
+            rally_count=self.ball.rally_count,
+            audio_muted=self.audio.muted,
+            show_footer=show_footer,
+        )
 
     def _draw_hint_strip(self, surface: pygame.Surface) -> None:
         """Draw a subtle muted controls hint strip along the bottom edge."""
-        strip_rect = self._hint_strip.get_rect(bottomleft=(0, self.win_h))
-        surface.blit(self._hint_strip, strip_rect)
-
-        muted_tag = " (MUTED)" if self.audio.muted else ""
-        hint_text = f"P1: W/S  •  P2: ↑/↓  •  P: Pause  •  V: Mute{muted_tag}  •  F11: Fullscreen"
-        hint_surf = self._hud_font.render(hint_text, True, (110, 125, 160))
-        surface.blit(hint_surf, hint_surf.get_rect(center=strip_rect.center))
+        draw_hint_strip(
+            surface,
+            win_h=self.win_h,
+            hint_strip=self._hint_strip,
+            hud_font=self._hud_font,
+            audio_muted=self.audio.muted,
+        )
 
     def _draw_countdown(self, surface: pygame.Surface) -> None:
         """Display the 3.. 2.. 1.. serve countdown and serve direction indicator."""
-        step_duration = COUNTDOWN_DURATION / COUNTDOWN_STEPS
-        number = max(1, min(COUNTDOWN_STEPS, math.ceil(self.countdown_timer / step_duration)))
-
-        cx = self.win_w // 2
-        cy = self.win_h // 2
-
-        count_surf = self._countdown_font.render(str(number), True, COLOR_ACCENT)
-        count_y = cy - round(self.win_h * 0.125)
-        surface.blit(count_surf, count_surf.get_rect(center=(cx, count_y)))
-
-        # Draw subtle serve direction chevron scaled next to the ball
-        dir_sign = self.pending_serve_dir if self.pending_serve_dir in (-1, 1) else 1
-        tip_dist = max(16, round(self.ball.radius * 3.8))
-        base_dist = max(10, round(self.ball.radius * 2.4))
-        wing = max(4, round(self.ball.radius * 0.9))
-        chevron = [
-            (cx + dir_sign * tip_dist, cy),
-            (cx + dir_sign * base_dist, cy - wing),
-            (cx + dir_sign * base_dist, cy + wing),
-        ]
-        color = COLOR_P2 if dir_sign == 1 else COLOR_P1
-        pygame.draw.polygon(surface, color, chevron)
+        draw_countdown(
+            surface,
+            win_w=self.win_w,
+            win_h=self.win_h,
+            countdown_timer=self.countdown_timer,
+            pending_serve_dir=self.pending_serve_dir,
+            ball_radius=self.ball.radius,
+            countdown_font=self._countdown_font,
+        )
 
     def _draw_menu(self, surface: pygame.Surface) -> None:
         """Render the REBOUND title screen and mode selector proportionally."""
