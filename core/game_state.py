@@ -74,12 +74,12 @@ from config import (
     SHAKE_PADDLE_MIN,
     VOLUME_STEP,
     WIN_SCORE,
-    WINDOW_TITLE,
 )
 from core.audio import SoundManager
 from effects import ParticleSystem, ScreenFX
 from entities import Ball, Paddle
 from entities.ball import BallUpdateResult
+from ui import draw_menu
 
 
 class GamePhase(Enum):
@@ -864,95 +864,30 @@ class GameState:
 
     def _draw_menu(self, surface: pygame.Surface) -> None:
         """Render the REBOUND title screen and mode selector proportionally."""
-        surface.blit(self._overlay, (0, 0))
-        cx = self.win_w // 2
-
-        # Layered neon title
-        title_text = WINDOW_TITLE.upper()
-        shadow_offset = max(2, round(4 * self.ui_scale))
-        shadow_surf = self._title_font.render(title_text, True, COLOR_P1)
-        title_surf = self._title_font.render(title_text, True, COLOR_TEXT)
-        title_rect = title_surf.get_rect(center=(cx, round(self.win_h * 0.21)))
-        surface.blit(shadow_surf, (title_rect.x + shadow_offset, title_rect.y + shadow_offset))
-        surface.blit(title_surf, title_rect)
-
-        subtitle = self._hud_font.render(f"FIRST TO {WIN_SCORE} WINS", True, COLOR_TEXT_DIM)
-        surface.blit(subtitle, subtitle.get_rect(center=(cx, round(self.win_h * 0.30))))
-
-        # Mode & Sound selection buttons
-        btn_radius = max(4, round(8 * self.ui_scale))
-        border_w = max(1, round(2 * self.ui_scale))
         menu_labels = (
             self._MENU_OPTIONS[0].value,
             self._MENU_OPTIONS[1].value,
             "Sound Settings",
         )
-
-        for idx, raw_label in enumerate(menu_labels):
-            is_selected = idx == self.menu_index
-            button_rect = self._menu_button_rects[idx]
-
-            border_color = COLOR_ACCENT if is_selected else COLOR_NET
-            fill_color = (18, 28, 62) if is_selected else (8, 12, 36)
-            text_color = COLOR_ACCENT if is_selected else COLOR_TEXT
-
-            pygame.draw.rect(surface, fill_color, button_rect, border_radius=btn_radius)
-            pygame.draw.rect(
-                surface,
-                border_color,
-                button_rect,
-                width=border_w,
-                border_radius=btn_radius,
-            )
-
-            label = f"> {raw_label} <" if is_selected else raw_label
-            opt_surf = self._menu_font.render(label, True, text_color)
-            surface.blit(opt_surf, opt_surf.get_rect(center=button_rect.center))
-
-        # AI Difficulty selector (active for Single Mode, dimmed for Multiplayer Mode)
-        ai_active = self.mode == GameMode.SINGLE_PLAYER
-        diff_heading_color = COLOR_TEXT_DIM if ai_active else (55, 65, 98)
-        diff_heading = self._label_font.render(
-            "AI DIFFICULTY (A/D OR LEFT/RIGHT)" if ai_active else "AI DIFFICULTY (SINGLE MODE)",
-            True,
-            diff_heading_color,
+        draw_menu(
+            surface,
+            win_w=self.win_w,
+            win_h=self.win_h,
+            ui_scale=self.ui_scale,
+            overlay=self._overlay,
+            title_font=self._title_font,
+            menu_font=self._menu_font,
+            hud_font=self._hud_font,
+            label_font=self._label_font,
+            menu_labels=menu_labels,
+            menu_button_rects=self._menu_button_rects,
+            menu_index=self.menu_index,
+            ai_active=self.mode == GameMode.SINGLE_PLAYER,
+            selected_difficulty=self.selected_difficulty,
+            difficulty_rects=self._difficulty_rects,
+            win_score=WIN_SCORE,
+            draw_hint_strip=self._draw_hint_strip,
         )
-        surface.blit(diff_heading, diff_heading.get_rect(center=(cx, round(self.win_h * 0.70))))
-
-        pill_radius = max(3, round(6 * self.ui_scale))
-        for name in AI_DIFFICULTY_ORDER:
-            pill_rect = self._difficulty_rects[name]
-            is_current = name == self.selected_difficulty
-            if ai_active and is_current:
-                fill_color = (26, 36, 74)
-                border_color = COLOR_ACCENT
-                text_color = COLOR_ACCENT
-            elif ai_active:
-                fill_color = (8, 12, 36)
-                border_color = COLOR_NET
-                text_color = COLOR_TEXT
-            else:
-                fill_color = (5, 8, 24)
-                border_color = (34, 42, 70)
-                text_color = (60, 70, 102)
-
-            pygame.draw.rect(surface, fill_color, pill_rect, border_radius=pill_radius)
-            pygame.draw.rect(
-                surface,
-                border_color,
-                pill_rect,
-                width=border_w,
-                border_radius=pill_radius,
-            )
-
-            pill_surf = self._label_font.render(name.upper(), True, text_color)
-            surface.blit(pill_surf, pill_surf.get_rect(center=pill_rect.center))
-
-        # Menu action hint + muted footer controls strip
-        menu_hint = "Enter: Select  •  1/2: Quick Start  •  O: Sound  •  Esc: Quit"
-        menu_hint_surf = self._label_font.render(menu_hint, True, COLOR_TEXT_DIM)
-        surface.blit(menu_hint_surf, menu_hint_surf.get_rect(center=(cx, round(self.win_h * 0.865))))
-        self._draw_hint_strip(surface)
 
     def _draw_paused(self, surface: pygame.Surface) -> None:
         """Render the pause overlay with quick access to Sound Settings."""
