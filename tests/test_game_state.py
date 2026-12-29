@@ -582,3 +582,213 @@ def test_match_ends_at_selected_score_target_and_preserves_it(target: int) -> No
     state.return_to_menu()
     assert state.phase == GamePhase.MENU
     assert state.win_score == target
+
+
+def test_series_selector_defaults_clicks_and_cycles() -> None:
+    """Series format defaults to BO1 and updates cleanly via clicking pills or Z/C keys."""
+    state = GameState()
+    assert state.series_length == 1
+
+    # Click BO3, BO5, BO1 pills across both modes
+    for length in (3, 5, 1):
+        pos = state._series_rects[length].center
+        state.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=pos))
+        assert state.series_length == length
+
+    state.mode = GameMode.TWO_PLAYER
+    state.menu_index = 1
+    state.handle_event(
+        pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=state._series_rects[3].center)
+    )
+    assert state.series_length == 3
+
+    # Z/C cycle and wrap across (1, 3, 5)
+    state.handle_event(_key_event(pygame.K_z))
+    assert state.series_length == 1
+    state.handle_event(_key_event(pygame.K_z))
+    assert state.series_length == 5
+    state.handle_event(_key_event(pygame.K_c))
+    assert state.series_length == 1
+
+    # Unknown value snaps back to BO1 on cycle
+    state.series_length = 7
+    state.handle_event(_key_event(pygame.K_c))
+    assert state.series_length == 1
+
+    # Subtitle reflects BO1 vs BO3/BO5
+    rendered_texts: list[str] = []
+    real_font = state._hud_font
+
+    class _FontSpy:
+        def render(self, text: str, *args: object, **kwargs: object) -> pygame.Surface:
+            rendered_texts.append(text)
+            return real_font.render(text, *args, **kwargs)
+
+    state._hud_font = _FontSpy()  # type: ignore[assignment]
+    surface = pygame.Surface((state.win_w, state.win_h))
+
+    state.series_length = 1
+    state.render(surface)
+    assert f"FIRST TO {state.win_score} WINS" in rendered_texts
+
+    for length in (3, 5):
+        rendered_texts.clear()
+        state.series_length = length
+        state.render(surface)
+        assert f"FIRST TO {state.win_score}  •  BEST OF {length}" in rendered_texts
+
+
+def _win_game(state: GameState, winner: Literal["p1", "p2"], rally: int = 0) -> None:
+    """Play through win_score goals for winner inside the active game."""
+    state.longest_rally = rally
+    for _ in range(state.win_score):
+        _score_goal(state, winner)
+    assert state.phase == GamePhase.GAME_OVER
+    assert state.winner == winner
+
+
+def test_bo3_full_series_flow_hud_and_records(tmp_path: Path) -> None:
+    """BO3 tracks games won in HUD, waits until 2 game wins to increment record wins, and saves."""
+    settings_path = tmp_path / ".rebound.json"
+    state = GameState(settings_path=settings_path)
+    state.win_score = 3
+    state.series_length = 3
+    state.start_match(GameMode.SINGLE_PLAYER)
+
+    # Game 1 -> P1 wins (1-0): series still open, win count not incremented yet, PB rally saved
+    _win_game(state, "p1", rally=8)
+    assert state.p1_games_won == 1
+    assert state.p2_games_won == 0
+    assert state.series_winner is None
+    assert state.records[RECORD_MODE_SINGLE] == ModeRecords(best_rally=8, p1_wins=0, p2_wins=0)
+
+    # HUD displays games won for BO3
+    rendered_labels: list[str] = []
+    real_label_font = state._label_font
+
+    class _LabelSpy:
+        def render(self, text: str, *args: object, **kwargs: object) -> pygame.Surface:
+            rendered_labels.append(text)
+            return real_label_font.render(text, *args, **kwargs)
+
+    state._label_font = _LabelSpy()  # type: ignore[assignment]
+    surface = pygame.Surface((state.win_w, state.win_h))
+    state.render(surface)
+    assert "P1  [1]" in rendered_labels
+    assert "[0]  AI (MEDIUM)" in rendered_labels
+    assert "SINGLE MODE  •  BO3" in rendered_labels
+    state._label_font = real_label_font
+
+    # Enter advances to Game 2 while keeping games won
+    state.handle_event(_key_event(pygame.K_RETURN))
+    assert state.phase == GamePhase.COUNTDOWN
+    assert state.p1_games_won == 1
+    assert state.p2_games_won == 0
+    assert state.p1_score == 0
+    assert state.longest_rally == 0
+
+    # Game 2 -> AI wins (1-1): series still open, win counts still 0
+    _win_game(state, "p2", rally=4)
+    assert state.p1_games_won == 1
+    assert state.p2_games_won == 1
+    assert state.series_winner is None
+    assert state.records[RECORD_MODE_SINGLE] == ModeRecords(best_rally=8, p1_wins=0, p2_wins=0)
+
+    # N advances to Game 3
+    state.handle_event(_key_event(pygame.K_n))
+    assert state.phase == GamePhase.COUNTDOWN
+
+    # Game 3 -> P1 wins (2-1): series ends and record wins increment once
+    _win_game(state, "p1", rally=5)
+    assert state.p1_games_won == 2
+    assert state.p2_games_won == 1
+    assert state.series_winner == "p1"
+    expected = ModeRecords(best_rally=8, p1_wins=1, p2_wins=0)
+    assert state.records[RECORD_MODE_SINGLE] == expected
+    assert load_records(settings_path)[RECORD_MODE_SINGLE] == expected
+
+
+def test_bo5_requires_three_games_to_win(tmp_path: Path) -> None:
+    """BO5 requires three game wins before declaring series_winner and saving a win."""
+    settings_path = tmp_path / ".rebound.json"
+    state = GameState(settings_path=settings_path)
+    state.win_score = 3
+    state.series_length = 5
+    state.start_match(GameMode.TWO_PLAYER)
+
+    _win_game(state, "p2", rally=3)
+    assert state.series_winner is None
+    assert state.p2_games_won == 1
+    state.handle_event(_key_event(pygame.K_SPACE))
+
+    _win_game(state, "p2", rally=6)
+    assert state.series_winner is None
+    assert state.p2_games_won == 2
+    assert state.records[RECORD_MODE_MULTIPLAYER].p2_wins == 0
+    state.handle_event(_key_event(pygame.K_n))
+
+    _win_game(state, "p2", rally=4)
+    assert state.series_winner == "p2"
+    assert state.p2_games_won == 3
+    assert state.records[RECORD_MODE_MULTIPLAYER] == ModeRecords(
+        best_rally=6, p1_wins=0, p2_wins=1
+    )
+
+
+def test_restart_mid_series_and_return_to_menu_reset_games_won() -> None:
+    """Pressing R mid-series or returning to menu clears games won while keeping BO setting."""
+    state = GameState()
+    state.win_score = 3
+    state.series_length = 3
+    state.start_match(GameMode.TWO_PLAYER)
+
+    _win_game(state, "p1", rally=4)
+    assert state.p1_games_won == 1
+    assert state.series_winner is None
+
+    # R mid-series restarts the whole series
+    state.handle_event(_key_event(pygame.K_r))
+    assert state.phase == GamePhase.COUNTDOWN
+    assert state.p1_games_won == 0
+    assert state.p2_games_won == 0
+    assert state.series_winner is None
+    assert state.series_length == 3
+    assert state.win_score == 3
+
+    _win_game(state, "p2", rally=2)
+    assert state.p2_games_won == 1
+
+    # Return to menu clears games won and keeps BO3 + target
+    state.return_to_menu()
+    assert state.phase == GamePhase.MENU
+    assert state.p1_games_won == 0
+    assert state.p2_games_won == 0
+    assert state.series_winner is None
+    assert state.series_length == 3
+    assert state.win_score == 3
+
+
+@pytest.mark.parametrize("size", [(1000, 600), (640, 400), (480, 300)])
+def test_series_screens_render_after_resize(size: tuple[int, int]) -> None:
+    """BO3 menu, HUD, mid-series Game Over, and series-over Game Over render at all sizes."""
+    state = GameState()
+    state.series_length = 3
+    state.resize(*size)
+    surface = pygame.Surface((state.win_w, state.win_h))
+
+    state.render(surface)
+
+    state.start_match(GameMode.SINGLE_PLAYER)
+    state.phase = GamePhase.PLAYING
+    state.p1_games_won = 1
+    state.p2_games_won = 0
+    state.render(surface)
+
+    state.phase = GamePhase.GAME_OVER
+    state.winner = "p1"
+    state.series_winner = None
+    state.render(surface)
+
+    state.p1_games_won = 2
+    state.series_winner = "p1"
+    state.render(surface)

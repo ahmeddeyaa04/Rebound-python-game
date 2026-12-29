@@ -199,20 +199,36 @@ def draw_game_over(
     best_rally: int = 0,
     p1_wins: int = 0,
     p2_wins: int = 0,
+    series_length: int = 1,
+    p1_games_won: int = 0,
+    p2_games_won: int = 0,
+    series_winner: Literal["p1", "p2"] | None = None,
 ) -> None:
-    """Render the winner banner, match stats, saved records, and rematch controls."""
+    """Render the winner banner, match/series stats, saved records, and controls."""
     surface.blit(overlay, (0, 0))
     cx = win_w // 2
 
+    is_series = series_length > 1
+    in_progress = is_series and series_winner is None
+    game_num = max(1, p1_games_won + p2_games_won)
+    games_to_win = series_length // 2 + 1
+
     if winner == "p1":
-        banner_text = "PLAYER 1 WINS!"
+        base_winner = "PLAYER 1"
         banner_color = COLOR_P1
     elif is_single_player:
-        banner_text = "AI WINS!"
+        base_winner = "AI"
         banner_color = COLOR_P2
     else:
-        banner_text = "PLAYER 2 WINS!"
+        base_winner = "PLAYER 2"
         banner_color = COLOR_P2
+
+    if in_progress:
+        banner_text = f"{base_winner} WINS GAME {game_num}!"
+    elif is_series:
+        banner_text = f"{base_winner} WINS SERIES!"
+    else:
+        banner_text = f"{base_winner} WINS!"
 
     banner_surf = banner_font.render(banner_text, True, banner_color)
     surface.blit(banner_surf, banner_surf.get_rect(center=(cx, round(win_h * 0.30))))
@@ -221,15 +237,23 @@ def draw_game_over(
     score_surf = title_font.render(score_text, True, COLOR_TEXT)
     surface.blit(score_surf, score_surf.get_rect(center=(cx, round(win_h * 0.45))))
 
-    rally_stat = f"LONGEST RALLY: {longest_rally}"
-    rally_surf = menu_font.render(rally_stat, True, COLOR_ACCENT)
+    if is_series and not in_progress:
+        stat_text = f"SERIES: {p1_games_won} - {p2_games_won}  •  RALLY: {longest_rally}"
+    else:
+        stat_text = f"LONGEST RALLY: {longest_rally}"
+    rally_surf = menu_font.render(stat_text, True, COLOR_ACCENT)
     surface.blit(rally_surf, rally_surf.get_rect(center=(cx, round(win_h * 0.58))))
 
-    p2_win_label = "AI" if is_single_player else "P2"
-    record_stat = f"BEST RALLY: {best_rally}  •  WINS: P1 {p1_wins} - {p2_win_label} {p2_wins}"
-    record_surf = hud_font.render(record_stat, True, COLOR_TEXT)
+    if in_progress:
+        sub_stat = f"SERIES: {p1_games_won} - {p2_games_won}  •  FIRST TO {games_to_win} GAMES"
+        prompt = "N / ENTER: Next Game   |   R: Restart Series   |   M: Menu"
+    else:
+        p2_win_label = "AI" if is_single_player else "P2"
+        sub_stat = f"BEST RALLY: {best_rally}  •  WINS: P1 {p1_wins} - {p2_win_label} {p2_wins}"
+        prompt = "Press R to Rematch   |   Press M for Menu   |   ESC to Quit"
+
+    record_surf = hud_font.render(sub_stat, True, COLOR_TEXT)
     surface.blit(record_surf, record_surf.get_rect(center=(cx, round(win_h * 0.665))))
 
-    prompt = "Press R to Rematch   |   Press M for Menu   |   ESC to Quit"
     prompt_surf = hud_font.render(prompt, True, COLOR_TEXT_DIM)
     surface.blit(prompt_surf, prompt_surf.get_rect(center=(cx, round(win_h * 0.775))))

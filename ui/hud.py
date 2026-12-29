@@ -28,13 +28,25 @@ def draw_match_hud(
     rally_count: int,
     audio_muted: bool,
     show_footer: bool = True,
+    series_length: int = 1,
+    p1_games_won: int = 0,
+    p2_games_won: int = 0,
 ) -> None:
-    """Draw player tags, mode badge, and optional live rally footer."""
+    """Draw player tags, mode badge, optional series score, and live rally footer."""
     top_y = max(8, round(win_h * 0.026))
 
-    p1_label = label_font.render("P1", True, COLOR_P1)
-    p2_label = label_font.render(p2_text, True, COLOR_P2)
-    mode_badge = label_font.render(mode_label, True, COLOR_TEXT_DIM)
+    if series_length > 1:
+        p1_text = f"P1  [{p1_games_won}]"
+        p2_display = f"[{p2_games_won}]  {p2_text}"
+        badge_text = f"{mode_label}  •  BO{series_length}"
+    else:
+        p1_text = "P1"
+        p2_display = p2_text
+        badge_text = mode_label
+
+    p1_label = label_font.render(p1_text, True, COLOR_P1)
+    p2_label = label_font.render(p2_display, True, COLOR_P2)
+    mode_badge = label_font.render(badge_text, True, COLOR_TEXT_DIM)
 
     surface.blit(p1_label, (side_x, top_y))
     surface.blit(p2_label, (win_w - side_x - p2_label.get_width(), top_y))

@@ -29,6 +29,7 @@ from config import (
     COUNTDOWN_DURATION,
     DEFAULT_AI_DIFFICULTY,
     DEFAULT_HEIGHT,
+    DEFAULT_SERIES_LENGTH,
     DEFAULT_WIDTH,
     FONT_BANNER_RATIO,
     FONT_COUNTDOWN_RATIO,
@@ -64,6 +65,7 @@ from config import (
     PARTICLE_LIFETIME_MIN,
     PARTICLE_PADDLE_COUNT,
     PARTICLE_WALL_COUNT,
+    SERIES_OPTIONS,
     SHAKE_GOAL_DURATION,
     SHAKE_GOAL_INTENSITY,
     SHAKE_PADDLE_DURATION,
@@ -167,12 +169,17 @@ class GameState:
         self.menu_index: int = 0
         self.selected_difficulty: str = DEFAULT_AI_DIFFICULTY
         self.win_score: int = WIN_SCORE
+        self.series_length: int = DEFAULT_SERIES_LENGTH
         self._active_ai_preset: AIDifficultyPreset = AI_DIFFICULTIES[self.selected_difficulty]
 
         self.p1_score: int = 0
         self.p2_score: int = 0
+        self.p1_games_won: int = 0
+        self.p2_games_won: int = 0
         self.longest_rally: int = 0
+        self.series_longest_rally: int = 0
         self.winner: Literal["p1", "p2"] | None = None
+        self.series_winner: Literal["p1", "p2"] | None = None
 
         self.countdown_timer: float = 0.0
         self.pending_serve_dir: Literal[-1, 1] | None = None
@@ -189,6 +196,7 @@ class GameState:
         self._hint_strip_height: int = 36
         self._difficulty_rects: dict[str, pygame.Rect] = {}
         self._win_score_rects: dict[int, pygame.Rect] = {}
+        self._series_rects: dict[int, pygame.Rect] = {}
         self._menu_button_rects: list[pygame.Rect] = []
         self._pause_audio_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
         self._audio_row_rects: list[pygame.Rect] = []
@@ -272,17 +280,21 @@ class GameState:
             self._menu_button_rects.append(rect)
 
         pill_height = max(22, round(34 * self.ui_scale))
-        gap = max(5, round(10 * self.ui_scale))
-        diff_pill_w = max(56, round(96 * self.ui_scale))
+        gap = max(4, round(8 * self.ui_scale))
+        diff_pill_w = max(50, round(92 * self.ui_scale))
         diff_count = len(AI_DIFFICULTY_ORDER)
         diff_total_w = diff_count * diff_pill_w + (diff_count - 1) * gap
 
-        score_pill_w = max(44, round(72 * self.ui_scale))
+        score_pill_w = max(36, round(64 * self.ui_scale))
         score_count = len(WIN_SCORE_OPTIONS)
         score_total_w = score_count * score_pill_w + (score_count - 1) * gap
 
-        group_gap = max(24, round(64 * self.ui_scale))
-        row_total_w = diff_total_w + group_gap + score_total_w
+        series_pill_w = max(38, round(68 * self.ui_scale))
+        series_count = len(SERIES_OPTIONS)
+        series_total_w = series_count * series_pill_w + (series_count - 1) * gap
+
+        group_gap = max(16, round(44 * self.ui_scale))
+        row_total_w = diff_total_w + group_gap + score_total_w + group_gap + series_total_w
         row_start_x = (self.win_w - row_total_w) // 2
         y = round(self.win_h * 0.74)
         self._difficulty_rects = {
@@ -295,6 +307,13 @@ class GameState:
                 score_start_x + i * (score_pill_w + gap), y, score_pill_w, pill_height
             )
             for i, target in enumerate(WIN_SCORE_OPTIONS)
+        }
+        series_start_x = score_start_x + score_total_w + group_gap
+        self._series_rects = {
+            length: pygame.Rect(
+                series_start_x + i * (series_pill_w + gap), y, series_pill_w, pill_height
+            )
+            for i, length in enumerate(SERIES_OPTIONS)
         }
 
         # Pause overlay clickable Sound Settings row
@@ -419,10 +438,18 @@ class GameState:
         elif self.phase == GamePhase.GAME_OVER:
             if event.key == pygame.K_ESCAPE:
                 return False
-            if event.key in (pygame.K_r, pygame.K_RETURN, pygame.K_SPACE):
-                self.start_match(self.mode)
-            elif event.key == pygame.K_m:
-                self.return_to_menu()
+            if self.series_winner is None:
+                if event.key in (pygame.K_n, pygame.K_RETURN, pygame.K_SPACE):
+                    self._start_next_game()
+                elif event.key == pygame.K_r:
+                    self.start_match(self.mode)
+                elif event.key == pygame.K_m:
+                    self.return_to_menu()
+            else:
+                if event.key in (pygame.K_r, pygame.K_RETURN, pygame.K_SPACE):
+                    self.start_match(self.mode)
+                elif event.key == pygame.K_m:
+                    self.return_to_menu()
 
         return True
 
@@ -465,17 +492,40 @@ class GameState:
             else RECORD_MODE_MULTIPLAYER
         )
 
-    def _record_match_result(self, winner: Literal["p1", "p2"]) -> None:
-        """Update and persist best rally and win counts for the finished match mode."""
+    def _games_to_win(self) -> int:
+        """Return the number of game wins required to take the active series."""
+        return self.series_length // 2 + 1
+
+    def _record_game_result(self, winner: Literal["p1", "p2"], *, count_win: bool) -> None:
+        """Persist best rally immediately, and increment win count only when the series ends."""
         mode_key = self._record_mode_key()
         current = self.records.get(mode_key, ModeRecords())
         updated = ModeRecords(
-            best_rally=max(current.best_rally, self.longest_rally),
-            p1_wins=current.p1_wins + (1 if winner == "p1" else 0),
-            p2_wins=current.p2_wins + (1 if winner == "p2" else 0),
+            best_rally=max(current.best_rally, self.series_longest_rally, self.longest_rally),
+            p1_wins=current.p1_wins + (1 if count_win and winner == "p1" else 0),
+            p2_wins=current.p2_wins + (1 if count_win and winner == "p2" else 0),
         )
-        self.records[mode_key] = updated
-        save_mode_records(mode_key, updated, path=self._settings_path)
+        if updated != current:
+            self.records[mode_key] = updated
+            save_mode_records(mode_key, updated, path=self._settings_path)
+
+    def _finish_game(self, winner: Literal["p1", "p2"]) -> None:
+        """Record a game win and conclude the series once games_to_win is reached."""
+        self.winner = winner
+        self.phase = GamePhase.GAME_OVER
+        self.series_longest_rally = max(self.series_longest_rally, self.longest_rally)
+        if winner == "p1":
+            self.p1_games_won += 1
+            games_won = self.p1_games_won
+        else:
+            self.p2_games_won += 1
+            games_won = self.p2_games_won
+
+        series_over = games_won >= self._games_to_win()
+        if series_over:
+            self.series_winner = winner
+        self._record_game_result(winner, count_win=series_over)
+        self.audio.play_win()
 
     def _toggle_mute(self) -> None:
         """Toggle mute state and persist the updated sound settings."""
@@ -586,8 +636,16 @@ class GameState:
         else:
             self.win_score = WIN_SCORE_OPTIONS[0]
 
+    def _cycle_series_length(self, step: int) -> None:
+        """Cycle selected series format across SERIES_OPTIONS (BO1, BO3, BO5)."""
+        if self.series_length in SERIES_OPTIONS:
+            idx = SERIES_OPTIONS.index(self.series_length)
+            self.series_length = SERIES_OPTIONS[(idx + step) % len(SERIES_OPTIONS)]
+        else:
+            self.series_length = SERIES_OPTIONS[0]
+
     def _handle_menu_click(self, pos: tuple[int, int]) -> None:
-        """Handle clicks on main menu buttons, AI difficulty, and score target pills."""
+        """Handle clicks on main menu buttons and match option selector pills."""
         for idx, rect in enumerate(self._menu_button_rects):
             if rect.collidepoint(pos):
                 self.menu_index = idx
@@ -601,6 +659,11 @@ class GameState:
         for target, rect in self._win_score_rects.items():
             if rect.collidepoint(pos):
                 self.win_score = target
+                return
+
+        for length, rect in self._series_rects.items():
+            if rect.collidepoint(pos):
+                self.series_length = length
                 return
 
         if self.mode == GameMode.SINGLE_PLAYER:
@@ -627,6 +690,10 @@ class GameState:
             self._cycle_win_score(-1)
         elif key == pygame.K_e:
             self._cycle_win_score(1)
+        elif key == pygame.K_z:
+            self._cycle_series_length(-1)
+        elif key == pygame.K_c:
+            self._cycle_series_length(1)
         elif key == pygame.K_o:
             self._open_audio_settings(GamePhase.MENU)
         elif key == pygame.K_1:
@@ -641,8 +708,23 @@ class GameState:
             else:
                 self._open_audio_settings(GamePhase.MENU)
 
+    def _start_next_game(self) -> None:
+        """Reset per-game state while keeping the active series score intact."""
+        self._skip_next_dt = False
+        self.p1_score = 0
+        self.p2_score = 0
+        self.longest_rally = 0
+        self.winner = None
+        self.left_paddle.reset()
+        self.right_paddle.reset()
+        self.particles.clear()
+        self.screen_fx.reset()
+        self.audio.set_music_ducked(False)
+        self.audio.play_music(loop=-1)
+        self._begin_countdown(serve_direction=None)
+
     def start_match(self, mode: GameMode) -> None:
-        """Initialize a fresh match and enter the pre-serve countdown."""
+        """Initialize a fresh match/series and enter the pre-serve countdown."""
         self.mode = mode
         self._active_ai_preset = AI_DIFFICULTIES[self.selected_difficulty]
         if mode == GameMode.SINGLE_PLAYER:
@@ -657,27 +739,24 @@ class GameState:
                 BALL_SPEED_INCREMENT,
                 BALL_MAX_SPEED,
             )
-        self._skip_next_dt = False
-        self.p1_score = 0
-        self.p2_score = 0
-        self.longest_rally = 0
-        self.winner = None
-        self.left_paddle.reset()
-        self.right_paddle.reset()
-        self.particles.clear()
-        self.screen_fx.reset()
-        self.audio.set_music_ducked(False)
-        self.audio.play_music(loop=-1)
-        self._begin_countdown(serve_direction=None)
+        self.p1_games_won = 0
+        self.p2_games_won = 0
+        self.series_longest_rally = 0
+        self.series_winner = None
+        self._start_next_game()
 
     def return_to_menu(self) -> None:
-        """Reset entities and navigate back to the title menu."""
+        """Reset match and series entities and navigate back to the title menu."""
         self.phase = GamePhase.MENU
         self._skip_next_dt = False
         self.p1_score = 0
         self.p2_score = 0
+        self.p1_games_won = 0
+        self.p2_games_won = 0
         self.longest_rally = 0
+        self.series_longest_rally = 0
         self.winner = None
+        self.series_winner = None
         self.left_paddle.reset()
         self.right_paddle.reset()
         self.ball.set_speed_profile(
@@ -843,20 +922,14 @@ class GameState:
         if result.scorer == "p1":
             self.p1_score += 1
             if self.p1_score >= self.win_score:
-                self.winner = "p1"
-                self.phase = GamePhase.GAME_OVER
-                self._record_match_result("p1")
-                self.audio.play_win()
+                self._finish_game("p1")
             else:
                 self.audio.play_score()
                 self._begin_countdown(serve_direction=1)
         elif result.scorer == "p2":
             self.p2_score += 1
             if self.p2_score >= self.win_score:
-                self.winner = "p2"
-                self.phase = GamePhase.GAME_OVER
-                self._record_match_result("p2")
-                self.audio.play_win()
+                self._finish_game("p2")
             else:
                 self.audio.play_score()
                 self._begin_countdown(serve_direction=-1)
@@ -960,6 +1033,9 @@ class GameState:
             rally_count=self.ball.rally_count,
             audio_muted=self.audio.muted,
             show_footer=show_footer,
+            series_length=self.series_length,
+            p1_games_won=self.p1_games_won,
+            p2_games_won=self.p2_games_won,
         )
 
     def _draw_hint_strip(self, surface: pygame.Surface) -> None:
@@ -1009,6 +1085,8 @@ class GameState:
             difficulty_rects=self._difficulty_rects,
             win_score=self.win_score,
             win_score_rects=self._win_score_rects,
+            series_length=self.series_length,
+            series_rects=self._series_rects,
             draw_hint_strip=self._draw_hint_strip,
         )
 
@@ -1065,4 +1143,8 @@ class GameState:
             best_rally=mode_records.best_rally,
             p1_wins=mode_records.p1_wins,
             p2_wins=mode_records.p2_wins,
+            series_length=self.series_length,
+            p1_games_won=self.p1_games_won,
+            p2_games_won=self.p2_games_won,
+            series_winner=self.series_winner,
         )
