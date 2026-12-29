@@ -73,7 +73,16 @@ from config import (
     WIN_SCORE,
 )
 from core.audio import SoundManager
-from core.storage import SoundSettings, load_sound_settings, save_sound_settings
+from core.storage import (
+    RECORD_MODE_MULTIPLAYER,
+    RECORD_MODE_SINGLE,
+    ModeRecords,
+    SoundSettings,
+    load_records,
+    load_sound_settings,
+    save_mode_records,
+    save_sound_settings,
+)
 from effects import ParticleSystem, ScreenFX
 from entities import Ball, Paddle
 from entities.ball import BallUpdateResult
@@ -145,6 +154,7 @@ class GameState:
         self.particles: ParticleSystem = ParticleSystem(win_w=self.win_w, win_h=self.win_h)
         self.screen_fx: ScreenFX = ScreenFX(win_w=self.win_w, win_h=self.win_h)
         saved_sound = load_sound_settings(self._settings_path)
+        self.records: dict[str, ModeRecords] = load_records(self._settings_path)
         self.audio: SoundManager = SoundManager(
             music_volume=saved_sound.music_volume,
             sfx_volume=saved_sound.sfx_volume,
@@ -428,6 +438,27 @@ class GameState:
             ),
             path=self._settings_path,
         )
+
+    def _record_mode_key(self, mode: GameMode | None = None) -> str:
+        """Map a GameMode to its persistent records key."""
+        active_mode = self.mode if mode is None else mode
+        return (
+            RECORD_MODE_SINGLE
+            if active_mode == GameMode.SINGLE_PLAYER
+            else RECORD_MODE_MULTIPLAYER
+        )
+
+    def _record_match_result(self, winner: Literal["p1", "p2"]) -> None:
+        """Update and persist best rally and win counts for the finished match mode."""
+        mode_key = self._record_mode_key()
+        current = self.records.get(mode_key, ModeRecords())
+        updated = ModeRecords(
+            best_rally=max(current.best_rally, self.longest_rally),
+            p1_wins=current.p1_wins + (1 if winner == "p1" else 0),
+            p2_wins=current.p2_wins + (1 if winner == "p2" else 0),
+        )
+        self.records[mode_key] = updated
+        save_mode_records(mode_key, updated, path=self._settings_path)
 
     def _toggle_mute(self) -> None:
         """Toggle mute state and persist the updated sound settings."""
@@ -780,6 +811,7 @@ class GameState:
             if self.p1_score >= WIN_SCORE:
                 self.winner = "p1"
                 self.phase = GamePhase.GAME_OVER
+                self._record_match_result("p1")
                 self.audio.play_win()
             else:
                 self.audio.play_score()
@@ -789,6 +821,7 @@ class GameState:
             if self.p2_score >= WIN_SCORE:
                 self.winner = "p2"
                 self.phase = GamePhase.GAME_OVER
+                self._record_match_result("p2")
                 self.audio.play_win()
             else:
                 self.audio.play_score()
@@ -979,6 +1012,7 @@ class GameState:
 
     def _draw_game_over(self, surface: pygame.Surface) -> None:
         """Render the winner banner, match stats, and rematch controls."""
+        mode_records = self.records.get(self._record_mode_key(), ModeRecords())
         draw_game_over(
             surface,
             win_w=self.win_w,
@@ -993,4 +1027,7 @@ class GameState:
             p1_score=self.p1_score,
             p2_score=self.p2_score,
             longest_rally=self.longest_rally,
+            best_rally=mode_records.best_rally,
+            p1_wins=mode_records.p1_wins,
+            p2_wins=mode_records.p2_wins,
         )

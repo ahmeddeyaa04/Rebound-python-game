@@ -1,6 +1,7 @@
 """Unit tests for GameState match rules, scoring, rematch reset, and pause/resume."""
 
 from collections import defaultdict
+import json
 from pathlib import Path
 from typing import Literal
 
@@ -10,6 +11,13 @@ import pytest
 from config import WIN_SCORE
 from core import GameMode, GamePhase, GameState
 import core.game_state as game_state_module
+from core.storage import (
+    RECORD_MODE_MULTIPLAYER,
+    RECORD_MODE_SINGLE,
+    ModeRecords,
+    load_records,
+    load_sound_settings,
+)
 
 _NO_KEYS: defaultdict[int, bool] = defaultdict(bool)
 
@@ -402,3 +410,90 @@ def test_sound_settings_saved_when_dragging_and_closing_with_esc(tmp_path: Path)
 
     restarted = GameState(settings_path=settings_path)
     assert restarted.audio.music_volume == pytest.approx(0.2)
+
+
+def _win_match(state: GameState, mode: GameMode, winner: Literal["p1", "p2"], rally: int) -> None:
+    """Play through WIN_SCORE goals for winner with a specified longest rally."""
+    state.start_match(mode)
+    state.longest_rally = rally
+    for _ in range(WIN_SCORE):
+        _score_goal(state, winner)
+    assert state.phase == GamePhase.GAME_OVER
+    assert state.winner == winner
+
+
+def test_match_results_persist_separately_per_mode_and_reload(tmp_path: Path) -> None:
+    """Winning updates only the active mode's wins/best rally and reloads on restart."""
+    settings_path = tmp_path / ".rebound.json"
+    first = GameState(settings_path=settings_path)
+    first._toggle_mute()
+
+    _win_match(first, GameMode.SINGLE_PLAYER, "p1", rally=6)
+    _win_match(first, GameMode.SINGLE_PLAYER, "p2", rally=3)
+
+    assert first.records[RECORD_MODE_SINGLE] == ModeRecords(best_rally=6, p1_wins=1, p2_wins=1)
+    assert first.records[RECORD_MODE_MULTIPLAYER] == ModeRecords()
+
+    reloaded = GameState(settings_path=settings_path)
+    assert reloaded.records[RECORD_MODE_SINGLE] == ModeRecords(best_rally=6, p1_wins=1, p2_wins=1)
+    assert reloaded.records[RECORD_MODE_MULTIPLAYER] == ModeRecords()
+    assert reloaded.audio.muted is True
+
+    _win_match(reloaded, GameMode.TWO_PLAYER, "p2", rally=9)
+    _win_match(reloaded, GameMode.TWO_PLAYER, "p1", rally=4)
+
+    expected = {
+        RECORD_MODE_SINGLE: ModeRecords(best_rally=6, p1_wins=1, p2_wins=1),
+        RECORD_MODE_MULTIPLAYER: ModeRecords(best_rally=9, p1_wins=1, p2_wins=1),
+    }
+    assert reloaded.records == expected
+    assert load_records(settings_path) == expected
+    assert load_sound_settings(settings_path).muted is True
+
+    raw = json.loads(settings_path.read_text(encoding="utf-8"))
+    assert raw["records"] == {
+        "single": {"best_rally": 6, "p1_wins": 1, "p2_wins": 1},
+        "multiplayer": {"best_rally": 9, "p1_wins": 1, "p2_wins": 1},
+    }
+
+
+def test_default_settings_path_uses_isolated_file(isolate_settings_file: Path) -> None:
+    """Default GameState writes records to the isolated test path, not ~/.rebound.json."""
+    state = GameState()
+    _win_match(state, GameMode.SINGLE_PLAYER, "p1", rally=5)
+
+    assert isolate_settings_file.exists()
+    assert load_records(isolate_settings_file)[RECORD_MODE_SINGLE] == ModeRecords(
+        best_rally=5, p1_wins=1, p2_wins=0
+    )
+
+
+def test_game_over_renders_mode_specific_records(tmp_path: Path) -> None:
+    """Game Over displays the active mode's saved best rally and win counts."""
+    settings_path = tmp_path / ".rebound.json"
+    state = GameState(settings_path=settings_path)
+    state.records[RECORD_MODE_SINGLE] = ModeRecords(best_rally=6, p1_wins=2, p2_wins=1)
+    state.records[RECORD_MODE_MULTIPLAYER] = ModeRecords(best_rally=9, p1_wins=1, p2_wins=4)
+
+    rendered_texts: list[str] = []
+    real_font = state._hud_font
+
+    class _FontSpy:
+        def render(self, text: str, *args: object, **kwargs: object) -> pygame.Surface:
+            rendered_texts.append(text)
+            return real_font.render(text, *args, **kwargs)
+
+    state._hud_font = _FontSpy()  # type: ignore[assignment]
+    surface = pygame.Surface((state.win_w, state.win_h))
+
+    state.mode = GameMode.SINGLE_PLAYER
+    state.phase = GamePhase.GAME_OVER
+    state.winner = "p1"
+    state.render(surface)
+    assert "BEST RALLY: 6  •  WINS: P1 2 - AI 1" in rendered_texts
+
+    rendered_texts.clear()
+    state.mode = GameMode.TWO_PLAYER
+    state.winner = "p2"
+    state.render(surface)
+    assert "BEST RALLY: 9  •  WINS: P1 1 - P2 4" in rendered_texts

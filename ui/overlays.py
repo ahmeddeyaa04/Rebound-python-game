@@ -196,8 +196,11 @@ def draw_game_over(
     p1_score: int,
     p2_score: int,
     longest_rally: int,
+    best_rally: int = 0,
+    p1_wins: int = 0,
+    p2_wins: int = 0,
 ) -> None:
-    """Render the winner banner, match stats, and rematch controls."""
+    """Render the winner banner, match stats, saved records, and rematch controls."""
     surface.blit(overlay, (0, 0))
     cx = win_w // 2
 
@@ -212,16 +215,21 @@ def draw_game_over(
         banner_color = COLOR_P2
 
     banner_surf = banner_font.render(banner_text, True, banner_color)
-    surface.blit(banner_surf, banner_surf.get_rect(center=(cx, round(win_h * 0.333))))
+    surface.blit(banner_surf, banner_surf.get_rect(center=(cx, round(win_h * 0.30))))
 
     score_text = f"{p1_score}  -  {p2_score}"
     score_surf = title_font.render(score_text, True, COLOR_TEXT)
-    surface.blit(score_surf, score_surf.get_rect(center=(cx, round(win_h * 0.483))))
+    surface.blit(score_surf, score_surf.get_rect(center=(cx, round(win_h * 0.45))))
 
     rally_stat = f"LONGEST RALLY: {longest_rally}"
     rally_surf = menu_font.render(rally_stat, True, COLOR_ACCENT)
-    surface.blit(rally_surf, rally_surf.get_rect(center=(cx, round(win_h * 0.608))))
+    surface.blit(rally_surf, rally_surf.get_rect(center=(cx, round(win_h * 0.58))))
+
+    p2_win_label = "AI" if is_single_player else "P2"
+    record_stat = f"BEST RALLY: {best_rally}  •  WINS: P1 {p1_wins} - {p2_win_label} {p2_wins}"
+    record_surf = hud_font.render(record_stat, True, COLOR_TEXT)
+    surface.blit(record_surf, record_surf.get_rect(center=(cx, round(win_h * 0.665))))
 
     prompt = "Press R to Rematch   |   Press M for Menu   |   ESC to Quit"
     prompt_surf = hud_font.render(prompt, True, COLOR_TEXT_DIM)
-    surface.blit(prompt_surf, prompt_surf.get_rect(center=(cx, round(win_h * 0.758))))
+    surface.blit(prompt_surf, prompt_surf.get_rect(center=(cx, round(win_h * 0.775))))
