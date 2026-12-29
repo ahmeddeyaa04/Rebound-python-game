@@ -202,3 +202,43 @@ def test_window_focus_lost_ignored_outside_active_match(inactive_phase: GamePhas
     assert keep_running is True
     assert state.phase == inactive_phase
     assert state._paused_from == GamePhase.COUNTDOWN
+
+
+@pytest.mark.parametrize("size", [(1000, 600), (640, 400), (480, 300)])
+def test_all_screens_render_after_resize(size: tuple[int, int]) -> None:
+    """Every game phase renders cleanly at default, resized, and minimum window sizes."""
+    state = GameState()
+    state.resize(*size)
+    surface = pygame.Surface((state.win_w, state.win_h))
+
+    state.render(surface)
+
+    state.start_match(GameMode.SINGLE_PLAYER)
+    state.render(surface)
+
+    state.phase = GamePhase.PLAYING
+    state.render(surface)
+
+    state._paused_from = GamePhase.COUNTDOWN
+    state.phase = GamePhase.PAUSED
+    state.render(surface)
+
+    state._paused_from = GamePhase.PLAYING
+    state.render(surface)
+
+    state._open_audio_settings(GamePhase.MENU)
+    state.render(surface)
+
+    state._open_audio_settings(GamePhase.PAUSED)
+    state.audio.muted = True
+    state.render(surface)
+
+    state.phase = GamePhase.GAME_OVER
+    state.winner = "p1"
+    state.render(surface)
+
+    state.winner = "p2"
+    state.render(surface)
+
+    state.mode = GameMode.TWO_PLAYER
+    state.render(surface)
