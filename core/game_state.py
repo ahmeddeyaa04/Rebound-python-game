@@ -152,6 +152,7 @@ class GameState:
         self._paused_from: GamePhase = GamePhase.PLAYING
         self._audio_return_phase: GamePhase = GamePhase.MENU
         self._audio_menu_index: int = 0  # 0: Music, 1: SFX, 2: Mute All, 3: Back
+        self._dragging_slider: int | None = None
         self._skip_next_dt: bool = False
 
         # Dynamic layout, surfaces, and fonts
@@ -328,6 +329,21 @@ class GameState:
                 self._handle_audio_click(event.pos)
             return True
 
+        if event.type == pygame.MOUSEMOTION:
+            if self.phase == GamePhase.AUDIO_SETTINGS and self._dragging_slider is not None:
+                if event.buttons[0]:
+                    self._set_slider_from_x(self._dragging_slider, event.pos[0])
+                else:
+                    self._dragging_slider = None
+            return True
+
+        if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            if self.phase == GamePhase.AUDIO_SETTINGS and self._dragging_slider is not None:
+                self._finish_slider_drag(event.pos[0])
+            else:
+                self._dragging_slider = None
+            return True
+
         if event.type != pygame.KEYDOWN:
             return True
 
@@ -383,10 +399,12 @@ class GameState:
         """Open the Sound Settings overlay while preserving the caller phase."""
         self._audio_return_phase = return_phase
         self._audio_menu_index = 0
+        self._dragging_slider = None
         self.phase = GamePhase.AUDIO_SETTINGS
 
     def _close_audio_settings(self) -> None:
         """Return cleanly to whichever screen opened Sound Settings."""
+        self._dragging_slider = None
         self.phase = self._audio_return_phase
 
     def _adjust_music_volume(self, delta: float) -> None:
@@ -430,19 +448,35 @@ class GameState:
             elif self._audio_menu_index == 3:
                 self._close_audio_settings()
 
+    def _set_slider_from_x(self, row_idx: int, x: int) -> None:
+        """Update the Music (0) or SFX (1) slider volume from a horizontal mouse position."""
+        bar_rect = self._audio_bar_rects[row_idx]
+        ratio = (x - bar_rect.left) / max(1, bar_rect.width)
+        clamped_ratio = max(0.0, min(1.0, ratio))
+        snapped = round(round(clamped_ratio / VOLUME_STEP) * VOLUME_STEP, 2)
+        if row_idx == 0:
+            self.audio.set_music_volume(snapped)
+        else:
+            self.audio.set_sfx_volume(snapped)
+
+    def _finish_slider_drag(self, x: int) -> None:
+        """Apply final release position and play SFX preview if the SFX slider was dragged."""
+        row_idx = self._dragging_slider
+        self._dragging_slider = None
+        if row_idx is None:
+            return
+        self._set_slider_from_x(row_idx, x)
+        if row_idx == 1:
+            self.audio.play_sfx_preview()
+
     def _handle_audio_click(self, pos: tuple[int, int]) -> None:
         """Handle mouse clicks on Sound Settings sliders, Mute toggle, and Back."""
         for row_idx, bar_rect in self._audio_bar_rects.items():
             hit_rect = bar_rect.inflate(10, 18)
             if hit_rect.collidepoint(pos):
                 self._audio_menu_index = row_idx
-                ratio = (pos[0] - bar_rect.left) / max(1, bar_rect.width)
-                snapped = round(round(ratio / VOLUME_STEP) * VOLUME_STEP, 2)
-                if row_idx == 0:
-                    self.audio.set_music_volume(snapped)
-                else:
-                    self.audio.set_sfx_volume(snapped)
-                    self.audio.play_sfx_preview()
+                self._dragging_slider = row_idx
+                self._set_slider_from_x(row_idx, pos[0])
                 return
 
         for idx, row_rect in enumerate(self._audio_row_rects):

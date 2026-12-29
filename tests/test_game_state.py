@@ -242,3 +242,122 @@ def test_all_screens_render_after_resize(size: tuple[int, int]) -> None:
 
     state.mode = GameMode.TWO_PLAYER
     state.render(surface)
+
+
+def test_drag_music_slider_updates_without_preview(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Dragging the music slider tracks mouse X (including clamped ends) without SFX preview."""
+    state = GameState()
+    state._open_audio_settings(GamePhase.MENU)
+    bar = state._audio_bar_rects[0]
+    previews = 0
+
+    def _count_preview() -> bool:
+        nonlocal previews
+        previews += 1
+        return True
+
+    monkeypatch.setattr(state.audio, "play_sfx_preview", _count_preview)
+
+    start_pos = (bar.left + round(bar.width * 0.2), bar.centery)
+    mid_pos = (bar.left + round(bar.width * 0.8), bar.centery + 40)
+    beyond_pos = (bar.right + 120, bar.centery)
+
+    state.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=start_pos))
+    assert state._dragging_slider == 0
+    assert state.audio.music_volume == pytest.approx(0.2)
+
+    state.handle_event(
+        pygame.event.Event(pygame.MOUSEMOTION, pos=mid_pos, rel=(0, 0), buttons=(1, 0, 0))
+    )
+    assert state.audio.music_volume == pytest.approx(0.8)
+
+    state.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=beyond_pos))
+    assert state._dragging_slider is None
+    assert state.audio.music_volume == pytest.approx(1.0)
+    assert previews == 0
+
+
+def test_drag_sfx_slider_plays_preview_on_release_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """SFX preview sound plays once when releasing the slider, not on press or drag."""
+    state = GameState()
+    state._open_audio_settings(GamePhase.MENU)
+    bar = state._audio_bar_rects[1]
+    previews = 0
+
+    def _count_preview() -> bool:
+        nonlocal previews
+        previews += 1
+        return True
+
+    monkeypatch.setattr(state.audio, "play_sfx_preview", _count_preview)
+
+    start_pos = (bar.left + round(bar.width * 0.25), bar.centery)
+    mid_pos = (bar.left + round(bar.width * 0.5), bar.centery)
+    end_pos = (bar.left - 80, bar.centery)
+
+    state.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=start_pos))
+    assert state._dragging_slider == 1
+    assert state.audio.sfx_volume == pytest.approx(0.25)
+    assert previews == 0
+
+    state.handle_event(
+        pygame.event.Event(pygame.MOUSEMOTION, pos=mid_pos, rel=(0, 0), buttons=(1, 0, 0))
+    )
+    assert state.audio.sfx_volume == pytest.approx(0.5)
+    assert previews == 0
+
+    state.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=end_pos))
+    assert state._dragging_slider is None
+    assert state.audio.sfx_volume == pytest.approx(0.0)
+    assert previews == 1
+
+
+def test_motion_without_left_button_or_active_drag_does_not_adjust_slider() -> None:
+    """Unheld motion or dragging started outside a slider leaves volumes unchanged."""
+    state = GameState()
+    state._open_audio_settings(GamePhase.MENU)
+    bar = state._audio_bar_rects[0]
+    initial_music = state.audio.music_volume
+    initial_sfx = state.audio.sfx_volume
+
+    # Held left button, but drag did not originate on a slider
+    state.handle_event(
+        pygame.event.Event(pygame.MOUSEMOTION, pos=bar.midright, rel=(0, 0), buttons=(1, 0, 0))
+    )
+    assert state.audio.music_volume == pytest.approx(initial_music)
+    assert state.audio.sfx_volume == pytest.approx(initial_sfx)
+
+    # Active drag cleared if left button is no longer held on MOUSEMOTION
+    state.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=bar.center))
+    assert state._dragging_slider == 0
+    after_press = state.audio.music_volume
+
+    state.handle_event(
+        pygame.event.Event(pygame.MOUSEMOTION, pos=bar.midleft, rel=(0, 0), buttons=(0, 0, 0))
+    )
+    assert state._dragging_slider is None
+    assert state.audio.music_volume == pytest.approx(after_press)
+
+
+def test_closing_audio_settings_clears_slider_drag(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Escaping out of Sound Settings while dragging cancels the drag cleanly."""
+    state = GameState()
+    state._open_audio_settings(GamePhase.MENU)
+    bar = state._audio_bar_rects[1]
+    previews = 0
+
+    def _count_preview() -> bool:
+        nonlocal previews
+        previews += 1
+        return True
+
+    monkeypatch.setattr(state.audio, "play_sfx_preview", _count_preview)
+
+    state.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=bar.center))
+    assert state._dragging_slider == 1
+    state.handle_event(_key_event(pygame.K_ESCAPE))
+    assert state.phase == GamePhase.MENU
+    assert state._dragging_slider is None
+
+    state.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=bar.center))
+    assert previews == 0
