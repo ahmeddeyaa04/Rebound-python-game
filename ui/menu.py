@@ -11,6 +11,7 @@ from config import (
     COLOR_P1,
     COLOR_TEXT,
     COLOR_TEXT_DIM,
+    WIN_SCORE_OPTIONS,
     WINDOW_TITLE,
 )
 
@@ -33,9 +34,10 @@ def draw_menu(
     selected_difficulty: str,
     difficulty_rects: dict[str, pygame.Rect],
     win_score: int,
+    win_score_rects: dict[int, pygame.Rect],
     draw_hint_strip: Callable[[pygame.Surface], None],
 ) -> None:
-    """Render the REBOUND title screen, mode buttons, and AI difficulty selector."""
+    """Render the REBOUND title screen, mode buttons, and match option selectors."""
     surface.blit(overlay, (0, 0))
     cx = win_w // 2
 
@@ -44,12 +46,12 @@ def draw_menu(
     shadow_offset = max(2, round(4 * ui_scale))
     shadow_surf = title_font.render(title_text, True, COLOR_P1)
     title_surf = title_font.render(title_text, True, COLOR_TEXT)
-    title_rect = title_surf.get_rect(center=(cx, round(win_h * 0.21)))
+    title_rect = title_surf.get_rect(center=(cx, round(win_h * 0.20)))
     surface.blit(shadow_surf, (title_rect.x + shadow_offset, title_rect.y + shadow_offset))
     surface.blit(title_surf, title_rect)
 
     subtitle = hud_font.render(f"FIRST TO {win_score} WINS", True, COLOR_TEXT_DIM)
-    surface.blit(subtitle, subtitle.get_rect(center=(cx, round(win_h * 0.30))))
+    surface.blit(subtitle, subtitle.get_rect(center=(cx, round(win_h * 0.295))))
 
     # Mode & Sound selection buttons
     btn_radius = max(4, round(8 * ui_scale))
@@ -76,16 +78,20 @@ def draw_menu(
         opt_surf = menu_font.render(label, True, text_color)
         surface.blit(opt_surf, opt_surf.get_rect(center=button_rect.center))
 
-    # AI Difficulty selector (active for Single Mode, dimmed for Multiplayer Mode)
+    # Side-by-side AI Difficulty and Score Target selectors
+    heading_y = round(win_h * 0.70)
+    pill_radius = max(3, round(6 * ui_scale))
+
+    diff_rects = [difficulty_rects[name] for name in AI_DIFFICULTY_ORDER]
+    diff_cx = (diff_rects[0].left + diff_rects[-1].right) // 2
     diff_heading_color = COLOR_TEXT_DIM if ai_active else (55, 65, 98)
     diff_heading = label_font.render(
-        "AI DIFFICULTY (A/D OR LEFT/RIGHT)" if ai_active else "AI DIFFICULTY (SINGLE MODE)",
+        "AI DIFFICULTY (A/D)" if ai_active else "AI DIFFICULTY (1P ONLY)",
         True,
         diff_heading_color,
     )
-    surface.blit(diff_heading, diff_heading.get_rect(center=(cx, round(win_h * 0.70))))
+    surface.blit(diff_heading, diff_heading.get_rect(center=(diff_cx, heading_y)))
 
-    pill_radius = max(3, round(6 * ui_scale))
     for name in AI_DIFFICULTY_ORDER:
         pill_rect = difficulty_rects[name]
         is_current = name == selected_difficulty
@@ -114,8 +120,32 @@ def draw_menu(
         pill_surf = label_font.render(name.upper(), True, text_color)
         surface.blit(pill_surf, pill_surf.get_rect(center=pill_rect.center))
 
+    score_rects = [win_score_rects[target] for target in WIN_SCORE_OPTIONS]
+    score_cx = (score_rects[0].left + score_rects[-1].right) // 2
+    score_heading = label_font.render("SCORE TARGET (Q/E)", True, COLOR_TEXT_DIM)
+    surface.blit(score_heading, score_heading.get_rect(center=(score_cx, heading_y)))
+
+    for target in WIN_SCORE_OPTIONS:
+        pill_rect = win_score_rects[target]
+        is_current = target == win_score
+        fill_color = (26, 36, 74) if is_current else (8, 12, 36)
+        border_color = COLOR_ACCENT if is_current else COLOR_NET
+        text_color = COLOR_ACCENT if is_current else COLOR_TEXT
+
+        pygame.draw.rect(surface, fill_color, pill_rect, border_radius=pill_radius)
+        pygame.draw.rect(
+            surface,
+            border_color,
+            pill_rect,
+            width=border_w,
+            border_radius=pill_radius,
+        )
+
+        pill_surf = label_font.render(str(target), True, text_color)
+        surface.blit(pill_surf, pill_surf.get_rect(center=pill_rect.center))
+
     # Menu action hint + muted footer controls strip
-    menu_hint = "Enter: Select  •  1/2: Quick Start  •  O: Sound  •  Esc: Quit"
+    menu_hint = "Enter: Select  •  1/2: Play  •  O: Sound  •  Esc: Quit"
     menu_hint_surf = label_font.render(menu_hint, True, COLOR_TEXT_DIM)
     surface.blit(menu_hint_surf, menu_hint_surf.get_rect(center=(cx, round(win_h * 0.865))))
     draw_hint_strip(surface)

@@ -497,3 +497,88 @@ def test_game_over_renders_mode_specific_records(tmp_path: Path) -> None:
     state.winner = "p2"
     state.render(surface)
     assert "BEST RALLY: 9  •  WINS: P1 1 - P2 4" in rendered_texts
+
+
+def test_score_target_defaults_and_cycles_with_keys_and_clicks() -> None:
+    """Default target is WIN_SCORE and can be changed via clicking pills or pressing Q/E."""
+    state = GameState()
+    assert state.win_score == WIN_SCORE == 5
+
+    # Click pills across both modes
+    for target in (3, 7, 5):
+        pos = state._win_score_rects[target].center
+        state.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=pos))
+        assert state.win_score == target
+
+    # Click works even while Multiplayer Mode is active
+    state.mode = GameMode.TWO_PLAYER
+    state.menu_index = 1
+    state.handle_event(
+        pygame.event.Event(
+            pygame.MOUSEBUTTONDOWN, button=1, pos=state._win_score_rects[3].center
+        )
+    )
+    assert state.win_score == 3
+
+    # Q/E wrap across (3, 5, 7) regardless of menu selection
+    state.handle_event(_key_event(pygame.K_q))
+    assert state.win_score == 7
+    state.handle_event(_key_event(pygame.K_e))
+    assert state.win_score == 3
+    state.handle_event(_key_event(pygame.K_e))
+    assert state.win_score == 5
+
+    # Unknown custom value snaps cleanly back to first option on cycle
+    state.win_score = 4
+    state.handle_event(_key_event(pygame.K_e))
+    assert state.win_score == 3
+
+
+def test_menu_subtitle_tracks_selected_score_target() -> None:
+    """Menu subtitle reflects the player-selected score target (3, 5, or 7)."""
+    state = GameState()
+    rendered_texts: list[str] = []
+    real_font = state._hud_font
+
+    class _FontSpy:
+        def render(self, text: str, *args: object, **kwargs: object) -> pygame.Surface:
+            rendered_texts.append(text)
+            return real_font.render(text, *args, **kwargs)
+
+    state._hud_font = _FontSpy()  # type: ignore[assignment]
+    surface = pygame.Surface((state.win_w, state.win_h))
+
+    for target in (3, 5, 7):
+        rendered_texts.clear()
+        state.win_score = target
+        state.render(surface)
+        assert f"FIRST TO {target} WINS" in rendered_texts
+
+
+@pytest.mark.parametrize("target", [3, 7])
+def test_match_ends_at_selected_score_target_and_preserves_it(target: int) -> None:
+    """Match ends exactly at the chosen score target and keeps it after rematch or menu."""
+    state = GameState()
+    state.win_score = target
+    state.start_match(GameMode.TWO_PLAYER)
+
+    for _ in range(target - 1):
+        _score_goal(state, "p1")
+        assert state.phase == GamePhase.COUNTDOWN
+        assert state.winner is None
+
+    _score_goal(state, "p1")
+    assert state.phase == GamePhase.GAME_OVER
+    assert state.winner == "p1"
+    assert state.p1_score == target
+
+    # Rematch preserves target
+    state.handle_event(_key_event(pygame.K_r))
+    assert state.phase == GamePhase.COUNTDOWN
+    assert state.win_score == target
+    assert state.p1_score == 0
+
+    # Returning to menu preserves target
+    state.return_to_menu()
+    assert state.phase == GamePhase.MENU
+    assert state.win_score == target

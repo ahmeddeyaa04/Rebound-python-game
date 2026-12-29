@@ -71,6 +71,7 @@ from config import (
     SHAKE_PADDLE_MIN,
     VOLUME_STEP,
     WIN_SCORE,
+    WIN_SCORE_OPTIONS,
 )
 from core.audio import SoundManager
 from core.storage import (
@@ -165,6 +166,7 @@ class GameState:
         self.mode: GameMode = GameMode.SINGLE_PLAYER
         self.menu_index: int = 0
         self.selected_difficulty: str = DEFAULT_AI_DIFFICULTY
+        self.win_score: int = WIN_SCORE
         self._active_ai_preset: AIDifficultyPreset = AI_DIFFICULTIES[self.selected_difficulty]
 
         self.p1_score: int = 0
@@ -186,6 +188,7 @@ class GameState:
         self._net_dash_gap: int = MIN_NET_DASH_GAP
         self._hint_strip_height: int = 36
         self._difficulty_rects: dict[str, pygame.Rect] = {}
+        self._win_score_rects: dict[int, pygame.Rect] = {}
         self._menu_button_rects: list[pygame.Rect] = []
         self._pause_audio_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
         self._audio_row_rects: list[pygame.Rect] = []
@@ -265,19 +268,33 @@ class GameState:
         self._menu_button_rects = []
         for idx in range(3):
             rect = pygame.Rect(0, 0, btn_w, btn_h)
-            rect.center = (cx, round(self.win_h * (0.40 + idx * 0.10)))
+            rect.center = (cx, round(self.win_h * (0.39 + idx * 0.10)))
             self._menu_button_rects.append(rect)
 
-        pill_width = max(62, round(104 * self.ui_scale))
         pill_height = max(22, round(34 * self.ui_scale))
-        gap = max(6, round(12 * self.ui_scale))
-        count = len(AI_DIFFICULTY_ORDER)
-        total_width = count * pill_width + (count - 1) * gap
-        start_x = (self.win_w - total_width) // 2
-        y = round(self.win_h * 0.735)
+        gap = max(5, round(10 * self.ui_scale))
+        diff_pill_w = max(56, round(96 * self.ui_scale))
+        diff_count = len(AI_DIFFICULTY_ORDER)
+        diff_total_w = diff_count * diff_pill_w + (diff_count - 1) * gap
+
+        score_pill_w = max(44, round(72 * self.ui_scale))
+        score_count = len(WIN_SCORE_OPTIONS)
+        score_total_w = score_count * score_pill_w + (score_count - 1) * gap
+
+        group_gap = max(24, round(64 * self.ui_scale))
+        row_total_w = diff_total_w + group_gap + score_total_w
+        row_start_x = (self.win_w - row_total_w) // 2
+        y = round(self.win_h * 0.74)
         self._difficulty_rects = {
-            name: pygame.Rect(start_x + i * (pill_width + gap), y, pill_width, pill_height)
+            name: pygame.Rect(row_start_x + i * (diff_pill_w + gap), y, diff_pill_w, pill_height)
             for i, name in enumerate(AI_DIFFICULTY_ORDER)
+        }
+        score_start_x = row_start_x + diff_total_w + group_gap
+        self._win_score_rects = {
+            target: pygame.Rect(
+                score_start_x + i * (score_pill_w + gap), y, score_pill_w, pill_height
+            )
+            for i, target in enumerate(WIN_SCORE_OPTIONS)
         }
 
         # Pause overlay clickable Sound Settings row
@@ -561,8 +578,16 @@ class GameState:
         idx = AI_DIFFICULTY_ORDER.index(self.selected_difficulty)
         self.selected_difficulty = AI_DIFFICULTY_ORDER[(idx + step) % len(AI_DIFFICULTY_ORDER)]
 
+    def _cycle_win_score(self, step: int) -> None:
+        """Cycle selected score target across WIN_SCORE_OPTIONS."""
+        if self.win_score in WIN_SCORE_OPTIONS:
+            idx = WIN_SCORE_OPTIONS.index(self.win_score)
+            self.win_score = WIN_SCORE_OPTIONS[(idx + step) % len(WIN_SCORE_OPTIONS)]
+        else:
+            self.win_score = WIN_SCORE_OPTIONS[0]
+
     def _handle_menu_click(self, pos: tuple[int, int]) -> None:
-        """Handle clicks on main menu buttons and AI difficulty pills."""
+        """Handle clicks on main menu buttons, AI difficulty, and score target pills."""
         for idx, rect in enumerate(self._menu_button_rects):
             if rect.collidepoint(pos):
                 self.menu_index = idx
@@ -571,6 +596,11 @@ class GameState:
                     self.start_match(self.mode)
                 else:
                     self._open_audio_settings(GamePhase.MENU)
+                return
+
+        for target, rect in self._win_score_rects.items():
+            if rect.collidepoint(pos):
+                self.win_score = target
                 return
 
         if self.mode == GameMode.SINGLE_PLAYER:
@@ -593,6 +623,10 @@ class GameState:
             self._cycle_difficulty(-1)
         elif key in (pygame.K_RIGHT, pygame.K_d) and self.menu_index == 0:
             self._cycle_difficulty(1)
+        elif key == pygame.K_q:
+            self._cycle_win_score(-1)
+        elif key == pygame.K_e:
+            self._cycle_win_score(1)
         elif key == pygame.K_o:
             self._open_audio_settings(GamePhase.MENU)
         elif key == pygame.K_1:
@@ -808,7 +842,7 @@ class GameState:
 
         if result.scorer == "p1":
             self.p1_score += 1
-            if self.p1_score >= WIN_SCORE:
+            if self.p1_score >= self.win_score:
                 self.winner = "p1"
                 self.phase = GamePhase.GAME_OVER
                 self._record_match_result("p1")
@@ -818,7 +852,7 @@ class GameState:
                 self._begin_countdown(serve_direction=1)
         elif result.scorer == "p2":
             self.p2_score += 1
-            if self.p2_score >= WIN_SCORE:
+            if self.p2_score >= self.win_score:
                 self.winner = "p2"
                 self.phase = GamePhase.GAME_OVER
                 self._record_match_result("p2")
@@ -973,7 +1007,8 @@ class GameState:
             ai_active=self.mode == GameMode.SINGLE_PLAYER,
             selected_difficulty=self.selected_difficulty,
             difficulty_rects=self._difficulty_rects,
-            win_score=WIN_SCORE,
+            win_score=self.win_score,
+            win_score_rects=self._win_score_rects,
             draw_hint_strip=self._draw_hint_strip,
         )
 

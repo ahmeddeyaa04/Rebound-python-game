@@ -157,6 +157,7 @@ MIN_FONT_LABEL: Final[int] = 10
 
 # Match Rules & Flow
 WIN_SCORE: Final[int] = 5
+WIN_SCORE_OPTIONS: Final[tuple[int, ...]] = (3, 5, 7)
 COUNTDOWN_DURATION: Final[float] = 2.25  # 3.. 2.. 1.. at 0.75s per step
 COUNTDOWN_STEPS: Final[int] = 3
 
