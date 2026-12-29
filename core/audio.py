@@ -24,11 +24,12 @@ class SoundManager:
         assets_dir: Path | str | None = None,
         music_volume: float = DEFAULT_MUSIC_VOLUME,
         sfx_volume: float = DEFAULT_SFX_VOLUME,
+        muted: bool = False,
     ) -> None:
         self.assets_dir: Path = Path(assets_dir) if assets_dir is not None else DEFAULT_ASSETS_DIR
         self.music_volume: float = self._clamp(music_volume)
         self.sfx_volume: float = self._clamp(sfx_volume)
-        self.muted: bool = False
+        self.muted: bool = bool(muted)
         self.available: bool = False
         self.music_loaded: bool = False
 

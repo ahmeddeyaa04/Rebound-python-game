@@ -1,6 +1,7 @@
 """Unit tests for GameState match rules, scoring, rematch reset, and pause/resume."""
 
 from collections import defaultdict
+from pathlib import Path
 from typing import Literal
 
 import pygame
@@ -361,3 +362,43 @@ def test_closing_audio_settings_clears_slider_drag(monkeypatch: pytest.MonkeyPat
 
     state.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=bar.center))
     assert previews == 0
+
+
+def test_sound_settings_survive_restart(tmp_path: Path) -> None:
+    """Volumes and mute state adjusted in one GameState load in a fresh GameState."""
+    settings_path = tmp_path / ".rebound.json"
+    first = GameState(settings_path=settings_path)
+    first._open_audio_settings(GamePhase.MENU)
+
+    # Drag music slider to 80% and release
+    music_bar = first._audio_bar_rects[0]
+    music_pos = (music_bar.left + round(music_bar.width * 0.8), music_bar.centery)
+    first.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=music_pos))
+    first.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=music_pos))
+
+    # Adjust SFX slider with keyboard down one step (0.65 -> 0.60)
+    first._audio_menu_index = 1
+    first.handle_event(_key_event(pygame.K_LEFT))
+
+    # Toggle mute globally with V
+    first.handle_event(_key_event(pygame.K_v))
+
+    restarted = GameState(settings_path=settings_path)
+    assert restarted.audio.music_volume == pytest.approx(0.8)
+    assert restarted.audio.sfx_volume == pytest.approx(0.6)
+    assert restarted.audio.muted is True
+
+
+def test_sound_settings_saved_when_dragging_and_closing_with_esc(tmp_path: Path) -> None:
+    """Escaping while dragging persists the adjusted slider position."""
+    settings_path = tmp_path / ".rebound.json"
+    state = GameState(settings_path=settings_path)
+    state._open_audio_settings(GamePhase.MENU)
+
+    music_bar = state._audio_bar_rects[0]
+    music_pos = (music_bar.left + round(music_bar.width * 0.2), music_bar.centery)
+    state.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=music_pos))
+    state.handle_event(_key_event(pygame.K_ESCAPE))
+
+    restarted = GameState(settings_path=settings_path)
+    assert restarted.audio.music_volume == pytest.approx(0.2)

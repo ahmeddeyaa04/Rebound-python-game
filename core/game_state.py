@@ -2,6 +2,7 @@
 
 from enum import Enum, auto
 import math
+from pathlib import Path
 import random
 from typing import Literal
 
@@ -72,6 +73,7 @@ from config import (
     WIN_SCORE,
 )
 from core.audio import SoundManager
+from core.storage import SoundSettings, load_sound_settings, save_sound_settings
 from effects import ParticleSystem, ScreenFX
 from entities import Ball, Paddle
 from entities.ball import BallUpdateResult
@@ -112,10 +114,18 @@ class GameState:
         GameMode.TWO_PLAYER,
     )
 
-    def __init__(self, win_w: int = DEFAULT_WIDTH, win_h: int = DEFAULT_HEIGHT) -> None:
+    def __init__(
+        self,
+        win_w: int = DEFAULT_WIDTH,
+        win_h: int = DEFAULT_HEIGHT,
+        settings_path: Path | str | None = None,
+    ) -> None:
         self.win_w: int = max(MIN_WINDOW_WIDTH, win_w)
         self.win_h: int = max(MIN_WINDOW_HEIGHT, win_h)
         self.ui_scale: float = min(self.win_w / BASE_WIDTH, self.win_h / BASE_HEIGHT)
+        self._settings_path: Path | None = (
+            Path(settings_path) if settings_path is not None else None
+        )
 
         self.left_paddle: Paddle = Paddle(
             color=COLOR_P1,
@@ -134,7 +144,12 @@ class GameState:
         self.ball: Ball = Ball(win_w=self.win_w, win_h=self.win_h)
         self.particles: ParticleSystem = ParticleSystem(win_w=self.win_w, win_h=self.win_h)
         self.screen_fx: ScreenFX = ScreenFX(win_w=self.win_w, win_h=self.win_h)
-        self.audio: SoundManager = SoundManager()
+        saved_sound = load_sound_settings(self._settings_path)
+        self.audio: SoundManager = SoundManager(
+            music_volume=saved_sound.music_volume,
+            sfx_volume=saved_sound.sfx_volume,
+            muted=saved_sound.muted,
+        )
 
         self.phase: GamePhase = GamePhase.MENU
         self.mode: GameMode = GameMode.SINGLE_PLAYER
@@ -335,6 +350,7 @@ class GameState:
                     self._set_slider_from_x(self._dragging_slider, event.pos[0])
                 else:
                     self._dragging_slider = None
+                    self._save_sound_settings()
             return True
 
         if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
@@ -348,7 +364,7 @@ class GameState:
             return True
 
         if event.key == pygame.K_v:
-            self.audio.toggle_mute()
+            self._toggle_mute()
             return True
 
         if self.phase == GamePhase.MENU:
@@ -402,20 +418,40 @@ class GameState:
         self._dragging_slider = None
         self.phase = GamePhase.AUDIO_SETTINGS
 
+    def _save_sound_settings(self) -> None:
+        """Persist current music volume, SFX volume, and mute state to disk."""
+        save_sound_settings(
+            SoundSettings(
+                music_volume=self.audio.music_volume,
+                sfx_volume=self.audio.sfx_volume,
+                muted=self.audio.muted,
+            ),
+            path=self._settings_path,
+        )
+
+    def _toggle_mute(self) -> None:
+        """Toggle mute state and persist the updated sound settings."""
+        self.audio.toggle_mute()
+        self._save_sound_settings()
+
     def _close_audio_settings(self) -> None:
         """Return cleanly to whichever screen opened Sound Settings."""
-        self._dragging_slider = None
+        if self._dragging_slider is not None:
+            self._dragging_slider = None
+            self._save_sound_settings()
         self.phase = self._audio_return_phase
 
     def _adjust_music_volume(self, delta: float) -> None:
         """Step music volume cleanly without floating-point drift."""
         target = round(self.audio.music_volume + delta, 2)
         self.audio.set_music_volume(target)
+        self._save_sound_settings()
 
     def _adjust_sfx_volume(self, delta: float) -> None:
         """Step SFX volume cleanly and play a test blip for immediate feedback."""
         target = round(self.audio.sfx_volume + delta, 2)
         self.audio.set_sfx_volume(target)
+        self._save_sound_settings()
         self.audio.play_sfx_preview()
 
     def _handle_audio_key(self, key: int) -> None:
@@ -427,24 +463,24 @@ class GameState:
         elif key in (pygame.K_DOWN, pygame.K_s):
             self._audio_menu_index = (self._audio_menu_index + 1) % 4
         elif key == pygame.K_m:
-            self.audio.toggle_mute()
+            self._toggle_mute()
         elif key in (pygame.K_LEFT, pygame.K_a):
             if self._audio_menu_index == 0:
                 self._adjust_music_volume(-VOLUME_STEP)
             elif self._audio_menu_index == 1:
                 self._adjust_sfx_volume(-VOLUME_STEP)
             elif self._audio_menu_index == 2:
-                self.audio.toggle_mute()
+                self._toggle_mute()
         elif key in (pygame.K_RIGHT, pygame.K_d):
             if self._audio_menu_index == 0:
                 self._adjust_music_volume(VOLUME_STEP)
             elif self._audio_menu_index == 1:
                 self._adjust_sfx_volume(VOLUME_STEP)
             elif self._audio_menu_index == 2:
-                self.audio.toggle_mute()
+                self._toggle_mute()
         elif key in (pygame.K_RETURN, pygame.K_SPACE):
             if self._audio_menu_index == 2:
-                self.audio.toggle_mute()
+                self._toggle_mute()
             elif self._audio_menu_index == 3:
                 self._close_audio_settings()
 
@@ -460,12 +496,13 @@ class GameState:
             self.audio.set_sfx_volume(snapped)
 
     def _finish_slider_drag(self, x: int) -> None:
-        """Apply final release position and play SFX preview if the SFX slider was dragged."""
+        """Apply final release position, persist settings, and preview SFX if needed."""
         row_idx = self._dragging_slider
         self._dragging_slider = None
         if row_idx is None:
             return
         self._set_slider_from_x(row_idx, x)
+        self._save_sound_settings()
         if row_idx == 1:
             self.audio.play_sfx_preview()
 
@@ -483,7 +520,7 @@ class GameState:
             if row_rect.collidepoint(pos):
                 self._audio_menu_index = idx
                 if idx == 2:
-                    self.audio.toggle_mute()
+                    self._toggle_mute()
                 elif idx == 3:
                     self._close_audio_settings()
                 return
