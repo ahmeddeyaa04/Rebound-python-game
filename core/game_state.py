@@ -102,6 +102,7 @@ from ui import (
     draw_match_hud,
     draw_menu,
     draw_paused,
+    load_font,
 )
 
 
@@ -224,37 +225,30 @@ class GameState:
     def _rebuild_fonts(self) -> None:
         """Rebuild cached fonts scaled to the current window dimensions."""
         self.ui_scale = min(self.win_w / BASE_WIDTH, self.win_h / BASE_HEIGHT)
-        self._title_font: pygame.font.Font = pygame.font.SysFont(
-            "consolas",
+        self._title_font: pygame.font.Font = load_font(
             self._font_size(FONT_TITLE_RATIO, MIN_FONT_TITLE),
             bold=True,
         )
-        self._banner_font: pygame.font.Font = pygame.font.SysFont(
-            "consolas",
+        self._banner_font: pygame.font.Font = load_font(
             self._font_size(FONT_BANNER_RATIO, MIN_FONT_BANNER),
             bold=True,
         )
-        self._countdown_font: pygame.font.Font = pygame.font.SysFont(
-            "consolas",
+        self._countdown_font: pygame.font.Font = load_font(
             self._font_size(FONT_COUNTDOWN_RATIO, MIN_FONT_COUNTDOWN),
             bold=True,
         )
-        self._watermark_font: pygame.font.Font = pygame.font.SysFont(
-            "consolas",
+        self._watermark_font: pygame.font.Font = load_font(
             self._font_size(FONT_WATERMARK_RATIO, MIN_FONT_WATERMARK),
             bold=True,
         )
-        self._menu_font: pygame.font.Font = pygame.font.SysFont(
-            "consolas",
+        self._menu_font: pygame.font.Font = load_font(
             self._font_size(FONT_MENU_RATIO, MIN_FONT_MENU),
             bold=True,
         )
-        self._hud_font: pygame.font.Font = pygame.font.SysFont(
-            "consolas",
+        self._hud_font: pygame.font.Font = load_font(
             self._font_size(FONT_HUD_RATIO, MIN_FONT_HUD),
         )
-        self._label_font: pygame.font.Font = pygame.font.SysFont(
-            "consolas",
+        self._label_font: pygame.font.Font = load_font(
             self._font_size(FONT_LABEL_RATIO, MIN_FONT_LABEL),
             bold=True,
         )
@@ -334,8 +328,21 @@ class GameState:
         self._pause_audio_rect = pygame.Rect(0, 0, pause_btn_w, pause_btn_h)
         self._pause_audio_rect.center = (cx, round(self.win_h * 0.562))
 
-        # Audio settings panel rows & volume slider bars
-        panel_w = max(320, round(520 * self.ui_scale))
+        # Audio settings panel rows & volume slider bars (sized from live font metrics)
+        audio_pad_x = max(12, round(18 * self.ui_scale))
+        audio_gap = max(8, round(14 * self.ui_scale))
+        bar_h = max(10, round(16 * self.ui_scale))
+        knob_r = max(5, round(bar_h * 0.65))
+        pct_w = self._label_font.size("100%")[0]
+        label_w = max(
+            self._label_font.size("MUSIC VOLUME")[0],
+            self._label_font.size("SFX VOLUME")[0],
+        )
+        pct_reserve = audio_pad_x + pct_w + knob_r + audio_gap
+        bar_w = max(120, round(210 * self.ui_scale))
+        min_panel_w = audio_pad_x + label_w + audio_gap + knob_r + bar_w + pct_reserve
+        panel_w = max(320, round(520 * self.ui_scale), min_panel_w)
+        panel_w = min(panel_w, self.win_w - max(16, round(32 * self.ui_scale)))
         row_h = max(28, round(46 * self.ui_scale))
         self._audio_row_rects = []
         row_y_fracs = (0.37, 0.485, 0.60, 0.725)
@@ -344,9 +351,8 @@ class GameState:
             r.center = (cx, round(self.win_h * frac))
             self._audio_row_rects.append(r)
 
-        bar_w = max(120, round(210 * self.ui_scale))
-        bar_h = max(10, round(16 * self.ui_scale))
-        pct_reserve = max(42, round(66 * self.ui_scale))
+        max_bar_w = max(80, panel_w - (audio_pad_x + label_w + audio_gap + knob_r + pct_reserve))
+        bar_w = min(bar_w, max_bar_w)
         self._audio_bar_rects = {}
         for row_idx in (0, 1):
             row = self._audio_row_rects[row_idx]

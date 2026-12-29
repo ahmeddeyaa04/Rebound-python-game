@@ -933,3 +933,41 @@ def test_history_keeps_last_ten_matches_newest_first(tmp_path: Path) -> None:
     assert len(state.history) == MAX_HISTORY_ENTRIES
     assert [entry.longest_rally for entry in state.history] == list(range(12, 2, -1))
     assert load_history(settings_path) == state.history
+
+
+def test_game_state_uses_custom_font_and_falls_back_to_consolas(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GameState builds fonts via load_font (Chakra Petch) and falls back cleanly if missing."""
+    import ui.fonts as fonts_module
+
+    bundled = GameState()
+    assert "chakra petch" in bundled._title_font.name.lower()
+    assert "chakra petch" in bundled._hud_font.name.lower()
+    surface = pygame.Surface((bundled.win_w, bundled.win_h))
+    bundled.render(surface)
+
+    monkeypatch.setattr(fonts_module, "FONTS_DIR", tmp_path / "missing_fonts")
+    fallback = GameState()
+    assert "chakra petch" not in fallback._title_font.name.lower()
+    fallback.render(surface)
+
+
+@pytest.mark.parametrize("size", [(1000, 600), (640, 400), (480, 300)])
+def test_audio_slider_clears_labels_at_extremes(size: tuple[int, int]) -> None:
+    """At 0% and 100%, the slider knob clears both row labels and the '100%' text."""
+    state = GameState()
+    state.resize(*size)
+    pad_x = max(12, round(18 * state.ui_scale))
+    pct_w = state._label_font.size("100%")[0]
+
+    for row_idx, label in ((0, "MUSIC VOLUME"), (1, "SFX VOLUME")):
+        row = state._audio_row_rects[row_idx]
+        bar = state._audio_bar_rects[row_idx]
+        knob_r = max(5, round(bar.height * 0.65))
+        label_right = row.left + pad_x + state._label_font.size(label)[0]
+        pct_left = row.right - pad_x - pct_w
+
+        assert bar.left - knob_r > label_right
+        assert bar.right + knob_r < pct_left
