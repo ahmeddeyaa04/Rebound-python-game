@@ -12,9 +12,12 @@ from config import WIN_SCORE
 from core import GameMode, GamePhase, GameState
 import core.game_state as game_state_module
 from core.storage import (
+    MAX_HISTORY_ENTRIES,
     RECORD_MODE_MULTIPLAYER,
     RECORD_MODE_SINGLE,
+    MatchResult,
     ModeRecords,
+    load_history,
     load_records,
     load_sound_settings,
 )
@@ -198,7 +201,13 @@ def test_window_focus_lost_pauses_active_match(active_phase: GamePhase) -> None:
 
 @pytest.mark.parametrize(
     "inactive_phase",
-    [GamePhase.MENU, GamePhase.PAUSED, GamePhase.AUDIO_SETTINGS, GamePhase.GAME_OVER],
+    [
+        GamePhase.MENU,
+        GamePhase.PAUSED,
+        GamePhase.AUDIO_SETTINGS,
+        GamePhase.HISTORY,
+        GamePhase.GAME_OVER,
+    ],
 )
 def test_window_focus_lost_ignored_outside_active_match(inactive_phase: GamePhase) -> None:
     """WINDOWFOCUSLOST does not alter phase outside COUNTDOWN and PLAYING."""
@@ -240,6 +249,28 @@ def test_all_screens_render_after_resize(size: tuple[int, int]) -> None:
 
     state._open_audio_settings(GamePhase.PAUSED)
     state.audio.muted = True
+    state.render(surface)
+
+    state._open_history()
+    state.history = []
+    state.render(surface)
+
+    state.history = [
+        MatchResult(
+            mode=RECORD_MODE_SINGLE if i % 2 == 0 else RECORD_MODE_MULTIPLAYER,
+            winner="p1" if i % 3 else "p2",
+            p1_score=5,
+            p2_score=i % 5,
+            win_score=5,
+            series_length=3 if i % 2 == 0 else 1,
+            p1_games=2 if i % 2 == 0 else 1,
+            p2_games=1 if i % 2 == 0 else 0,
+            longest_rally=6 + i,
+            difficulty="medium" if i % 2 == 0 else None,
+            played_at=f"2026-12-29T08:{i:02d}:00",
+        )
+        for i in range(MAX_HISTORY_ENTRIES)
+    ]
     state.render(surface)
 
     state.phase = GamePhase.GAME_OVER
@@ -792,3 +823,113 @@ def test_series_screens_render_after_resize(size: tuple[int, int]) -> None:
     state.p1_games_won = 2
     state.series_winner = "p1"
     state.render(surface)
+
+
+def test_history_open_and_close_via_menu_and_shortcuts() -> None:
+    """Match History opens via button click, Enter, or H and closes via keys or Back click."""
+    state = GameState()
+
+    # Click Match History button (index 3)
+    state.handle_event(
+        pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=state._menu_button_rects[3].center)
+    )
+    assert state.phase == GamePhase.HISTORY
+    state.handle_event(
+        pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=state._history_back_rect.center)
+    )
+    assert state.phase == GamePhase.MENU
+
+    # Navigate up from 0 wraps to index 3, open with Enter, close with Esc
+    state.menu_index = 0
+    state.handle_event(_key_event(pygame.K_UP))
+    assert state.menu_index == 3
+    state.handle_event(_key_event(pygame.K_RETURN))
+    assert state.phase == GamePhase.HISTORY
+    state.handle_event(_key_event(pygame.K_ESCAPE))
+    assert state.phase == GamePhase.MENU
+
+    # Open with H, close with M / Enter / Space
+    for close_key in (pygame.K_m, pygame.K_RETURN, pygame.K_SPACE):
+        state.handle_event(_key_event(pygame.K_h))
+        assert state.phase == GamePhase.HISTORY
+        state.handle_event(_key_event(close_key))
+        assert state.phase == GamePhase.MENU
+
+
+def test_bo1_match_appends_history_and_reloads(tmp_path: Path) -> None:
+    """Completing a BO1 match records one history entry that persists across restarts."""
+    settings_path = tmp_path / ".rebound.json"
+    state = GameState(settings_path=settings_path)
+    state.selected_difficulty = "hard"
+    state.win_score = 3
+    state.start_match(GameMode.SINGLE_PLAYER)
+
+    _score_goal(state, "p2")
+    _win_game(state, "p1", rally=11)
+
+    assert len(state.history) == 1
+    entry = state.history[0]
+    assert entry.mode == RECORD_MODE_SINGLE
+    assert entry.winner == "p1"
+    assert entry.p1_score == 3
+    assert entry.p2_score == 1
+    assert entry.win_score == 3
+    assert entry.series_length == 1
+    assert entry.p1_games == 1
+    assert entry.p2_games == 0
+    assert entry.longest_rally == 11
+    assert entry.difficulty == "hard"
+    assert entry.played_at
+
+    reloaded = GameState(settings_path=settings_path)
+    assert reloaded.history == state.history
+    assert load_history(settings_path) == state.history
+
+
+def test_bo3_appends_one_history_entry_when_series_finishes(tmp_path: Path) -> None:
+    """Mid-series games do not write history; series completion writes one summary entry."""
+    settings_path = tmp_path / ".rebound.json"
+    state = GameState(settings_path=settings_path)
+    state.win_score = 3
+    state.series_length = 3
+    state.start_match(GameMode.TWO_PLAYER)
+
+    _win_game(state, "p1", rally=9)
+    assert state.history == []
+    assert load_history(settings_path) == []
+
+    state.handle_event(_key_event(pygame.K_n))
+    _win_game(state, "p2", rally=4)
+    assert state.history == []
+    assert load_history(settings_path) == []
+
+    state.handle_event(_key_event(pygame.K_n))
+    _score_goal(state, "p2")
+    _win_game(state, "p1", rally=6)
+
+    assert len(state.history) == 1
+    entry = state.history[0]
+    assert entry.mode == RECORD_MODE_MULTIPLAYER
+    assert entry.winner == "p1"
+    assert entry.p1_score == 3
+    assert entry.p2_score == 1
+    assert entry.series_length == 3
+    assert entry.p1_games == 2
+    assert entry.p2_games == 1
+    assert entry.longest_rally == 9
+    assert entry.difficulty is None
+
+
+def test_history_keeps_last_ten_matches_newest_first(tmp_path: Path) -> None:
+    """Completing 12 matches keeps only the 10 most recent entries, newest first."""
+    settings_path = tmp_path / ".rebound.json"
+    state = GameState(settings_path=settings_path)
+    state.win_score = 3
+
+    for match_idx in range(1, 13):
+        state.start_match(GameMode.TWO_PLAYER)
+        _win_game(state, "p1", rally=match_idx)
+
+    assert len(state.history) == MAX_HISTORY_ENTRIES
+    assert [entry.longest_rally for entry in state.history] == list(range(12, 2, -1))
+    assert load_history(settings_path) == state.history

@@ -1,5 +1,6 @@
 """Game state machine managing MENU, COUNTDOWN, PLAYING, PAUSED, and GAME_OVER flows."""
 
+from datetime import datetime
 from enum import Enum, auto
 import math
 from pathlib import Path
@@ -79,8 +80,11 @@ from core.audio import SoundManager
 from core.storage import (
     RECORD_MODE_MULTIPLAYER,
     RECORD_MODE_SINGLE,
+    MatchResult,
     ModeRecords,
     SoundSettings,
+    append_history,
+    load_history,
     load_records,
     load_sound_settings,
     save_mode_records,
@@ -94,6 +98,7 @@ from ui import (
     draw_countdown,
     draw_game_over,
     draw_hint_strip,
+    draw_history,
     draw_match_hud,
     draw_menu,
     draw_paused,
@@ -108,6 +113,7 @@ class GamePhase(Enum):
     PLAYING = auto()
     PAUSED = auto()
     AUDIO_SETTINGS = auto()
+    HISTORY = auto()
     GAME_OVER = auto()
 
 
@@ -158,6 +164,7 @@ class GameState:
         self.screen_fx: ScreenFX = ScreenFX(win_w=self.win_w, win_h=self.win_h)
         saved_sound = load_sound_settings(self._settings_path)
         self.records: dict[str, ModeRecords] = load_records(self._settings_path)
+        self.history: list[MatchResult] = load_history(self._settings_path)
         self.audio: SoundManager = SoundManager(
             music_volume=saved_sound.music_volume,
             sfx_volume=saved_sound.sfx_volume,
@@ -201,6 +208,7 @@ class GameState:
         self._pause_audio_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
         self._audio_row_rects: list[pygame.Rect] = []
         self._audio_bar_rects: dict[int, pygame.Rect] = {}
+        self._history_back_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
         self._overlay: pygame.Surface = pygame.Surface((1, 1), pygame.SRCALPHA)
         self._hint_strip: pygame.Surface = pygame.Surface((1, 1), pygame.SRCALPHA)
         self._scene_surface: pygame.Surface = pygame.Surface((1, 1))
@@ -270,13 +278,17 @@ class GameState:
         widest_label = max(
             self._menu_font.size(f"> {option.value} <")[0] for option in self._MENU_OPTIONS
         )
-        widest_label = max(widest_label, self._menu_font.size("> Sound Settings <")[0])
+        widest_label = max(
+            widest_label,
+            self._menu_font.size("> Sound Settings <")[0],
+            self._menu_font.size("> Match History <")[0],
+        )
         btn_w = max(round(290 * self.ui_scale), widest_label + pad_x)
-        btn_h = max(26, round(46 * self.ui_scale))
+        btn_h = max(24, round(40 * self.ui_scale))
         self._menu_button_rects = []
-        for idx in range(3):
+        for idx in range(4):
             rect = pygame.Rect(0, 0, btn_w, btn_h)
-            rect.center = (cx, round(self.win_h * (0.39 + idx * 0.10)))
+            rect.center = (cx, round(self.win_h * (0.34 + idx * 0.095)))
             self._menu_button_rects.append(rect)
 
         pill_height = max(22, round(34 * self.ui_scale))
@@ -296,7 +308,7 @@ class GameState:
         group_gap = max(16, round(44 * self.ui_scale))
         row_total_w = diff_total_w + group_gap + score_total_w + group_gap + series_total_w
         row_start_x = (self.win_w - row_total_w) // 2
-        y = round(self.win_h * 0.74)
+        y = round(self.win_h * 0.755)
         self._difficulty_rects = {
             name: pygame.Rect(row_start_x + i * (diff_pill_w + gap), y, diff_pill_w, pill_height)
             for i, name in enumerate(AI_DIFFICULTY_ORDER)
@@ -341,6 +353,12 @@ class GameState:
             bar_x = row.right - pct_reserve - bar_w
             bar_y = row.centery - bar_h // 2
             self._audio_bar_rects[row_idx] = pygame.Rect(bar_x, bar_y, bar_w, bar_h)
+
+        # History screen Back button with generous clearance for the bottom hint
+        back_w = max(140, round(260 * self.ui_scale))
+        back_h = max(22, round(38 * self.ui_scale))
+        self._history_back_rect = pygame.Rect(0, 0, back_w, back_h)
+        self._history_back_rect.center = (cx, round(self.win_h * 0.795))
 
     def resize(self, win_w: int, win_h: int) -> None:
         """Dynamically resize entities, fonts, surfaces, and layout with no letterboxing."""
@@ -388,6 +406,9 @@ class GameState:
                     self._open_audio_settings(GamePhase.PAUSED)
             elif self.phase == GamePhase.AUDIO_SETTINGS:
                 self._handle_audio_click(event.pos)
+            elif self.phase == GamePhase.HISTORY:
+                if self._history_back_rect.collidepoint(event.pos):
+                    self._close_history()
             return True
 
         if event.type == pygame.MOUSEMOTION:
@@ -435,6 +456,9 @@ class GameState:
                 self.return_to_menu()
         elif self.phase == GamePhase.AUDIO_SETTINGS:
             self._handle_audio_key(event.key)
+        elif self.phase == GamePhase.HISTORY:
+            if event.key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_SPACE, pygame.K_m):
+                self._close_history()
         elif self.phase == GamePhase.GAME_OVER:
             if event.key == pygame.K_ESCAPE:
                 return False
@@ -471,6 +495,14 @@ class GameState:
         self._audio_menu_index = 0
         self._dragging_slider = None
         self.phase = GamePhase.AUDIO_SETTINGS
+
+    def _open_history(self) -> None:
+        """Open the Match History screen from the main menu."""
+        self.phase = GamePhase.HISTORY
+
+    def _close_history(self) -> None:
+        """Return from the Match History screen to the main menu."""
+        self.phase = GamePhase.MENU
 
     def _save_sound_settings(self) -> None:
         """Persist current music volume, SFX volume, and mute state to disk."""
@@ -525,6 +557,27 @@ class GameState:
         if series_over:
             self.series_winner = winner
         self._record_game_result(winner, count_win=series_over)
+        if series_over:
+            self.history = append_history(
+                MatchResult(
+                    mode=self._record_mode_key(),
+                    winner=winner,
+                    p1_score=self.p1_score,
+                    p2_score=self.p2_score,
+                    win_score=self.win_score,
+                    series_length=self.series_length,
+                    p1_games=self.p1_games_won,
+                    p2_games=self.p2_games_won,
+                    longest_rally=self.series_longest_rally,
+                    difficulty=(
+                        self.selected_difficulty
+                        if self.mode == GameMode.SINGLE_PLAYER
+                        else None
+                    ),
+                    played_at=datetime.now().isoformat(timespec="seconds"),
+                ),
+                path=self._settings_path,
+            )
         self.audio.play_win()
 
     def _toggle_mute(self) -> None:
@@ -652,8 +705,10 @@ class GameState:
                 if idx < 2:
                     self.mode = self._MENU_OPTIONS[idx]
                     self.start_match(self.mode)
-                else:
+                elif idx == 2:
                     self._open_audio_settings(GamePhase.MENU)
+                else:
+                    self._open_history()
                 return
 
         for target, rect in self._win_score_rects.items():
@@ -675,11 +730,11 @@ class GameState:
     def _handle_menu_key(self, key: int) -> None:
         """Handle navigation and selection inside the main menu."""
         if key in (pygame.K_UP, pygame.K_w):
-            self.menu_index = (self.menu_index - 1) % 3
+            self.menu_index = (self.menu_index - 1) % 4
             if self.menu_index < 2:
                 self.mode = self._MENU_OPTIONS[self.menu_index]
         elif key in (pygame.K_DOWN, pygame.K_s):
-            self.menu_index = (self.menu_index + 1) % 3
+            self.menu_index = (self.menu_index + 1) % 4
             if self.menu_index < 2:
                 self.mode = self._MENU_OPTIONS[self.menu_index]
         elif key in (pygame.K_LEFT, pygame.K_a) and self.menu_index == 0:
@@ -696,6 +751,8 @@ class GameState:
             self._cycle_series_length(1)
         elif key == pygame.K_o:
             self._open_audio_settings(GamePhase.MENU)
+        elif key == pygame.K_h:
+            self._open_history()
         elif key == pygame.K_1:
             self.menu_index = 0
             self.start_match(GameMode.SINGLE_PLAYER)
@@ -705,8 +762,10 @@ class GameState:
         elif key in (pygame.K_RETURN, pygame.K_SPACE):
             if self.menu_index < 2:
                 self.start_match(self._MENU_OPTIONS[self.menu_index])
-            else:
+            elif self.menu_index == 2:
                 self._open_audio_settings(GamePhase.MENU)
+            else:
+                self._open_history()
 
     def _start_next_game(self) -> None:
         """Reset per-game state while keeping the active series score intact."""
@@ -859,7 +918,12 @@ class GameState:
         if dt <= 0.0:
             return None
 
-        if self.phase in (GamePhase.MENU, GamePhase.PAUSED, GamePhase.AUDIO_SETTINGS):
+        if self.phase in (
+            GamePhase.MENU,
+            GamePhase.PAUSED,
+            GamePhase.AUDIO_SETTINGS,
+            GamePhase.HISTORY,
+        ):
             return None
 
         if self._skip_next_dt:
@@ -941,7 +1005,7 @@ class GameState:
         surface.fill(COLOR_BG)
         self._draw_center_net(surface)
 
-        show_scores = self.phase != GamePhase.MENU and not (
+        show_scores = self.phase not in (GamePhase.MENU, GamePhase.HISTORY) and not (
             self.phase == GamePhase.AUDIO_SETTINGS and self._audio_return_phase == GamePhase.MENU
         )
         if show_scores:
@@ -954,7 +1018,7 @@ class GameState:
 
     def render(self, surface: pygame.Surface) -> None:
         """Draw the shake-enabled world followed by crisp unshaken HUD and overlays."""
-        is_menu_view = self.phase == GamePhase.MENU or (
+        is_menu_view = self.phase in (GamePhase.MENU, GamePhase.HISTORY) or (
             self.phase == GamePhase.AUDIO_SETTINGS and self._audio_return_phase == GamePhase.MENU
         )
         offset = (0, 0) if is_menu_view else self.screen_fx.get_offset()
@@ -985,6 +1049,8 @@ class GameState:
                 if self._paused_from == GamePhase.COUNTDOWN:
                     self._draw_countdown(surface)
             self._draw_audio_settings(surface)
+        elif self.phase == GamePhase.HISTORY:
+            self._draw_history(surface)
         elif self.phase == GamePhase.GAME_OVER:
             self._draw_match_hud(surface)
             self._draw_game_over(surface)
@@ -1066,6 +1132,7 @@ class GameState:
             self._MENU_OPTIONS[0].value,
             self._MENU_OPTIONS[1].value,
             "Sound Settings",
+            "Match History",
         )
         draw_menu(
             surface,
@@ -1120,6 +1187,24 @@ class GameState:
             music_volume=self.audio.music_volume,
             sfx_volume=self.audio.sfx_volume,
             muted=self.audio.muted,
+            draw_hint_strip=self._draw_hint_strip,
+        )
+
+    def _draw_history(self, surface: pygame.Surface) -> None:
+        """Render the Match History screen showing the last 10 completed matches."""
+        draw_history(
+            surface,
+            win_w=self.win_w,
+            win_h=self.win_h,
+            ui_scale=self.ui_scale,
+            overlay=self._overlay,
+            banner_font=self._banner_font,
+            menu_font=self._menu_font,
+            hud_font=self._hud_font,
+            label_font=self._label_font,
+            history=self.history,
+            back_rect=self._history_back_rect,
+            selected_back=True,
             draw_hint_strip=self._draw_hint_strip,
         )
 

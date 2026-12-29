@@ -49,7 +49,7 @@ def draw_menu(
     shadow_offset = max(2, round(4 * ui_scale))
     shadow_surf = title_font.render(title_text, True, COLOR_P1)
     title_surf = title_font.render(title_text, True, COLOR_TEXT)
-    title_rect = title_surf.get_rect(center=(cx, round(win_h * 0.20)))
+    title_rect = title_surf.get_rect(center=(cx, round(win_h * 0.165)))
     surface.blit(shadow_surf, (title_rect.x + shadow_offset, title_rect.y + shadow_offset))
     surface.blit(title_surf, title_rect)
 
@@ -59,7 +59,7 @@ def draw_menu(
         else f"FIRST TO {win_score} WINS"
     )
     subtitle = hud_font.render(subtitle_text, True, COLOR_TEXT_DIM)
-    surface.blit(subtitle, subtitle.get_rect(center=(cx, round(win_h * 0.295))))
+    surface.blit(subtitle, subtitle.get_rect(center=(cx, round(win_h * 0.255))))
 
     # Mode & Sound selection buttons
     btn_radius = max(4, round(8 * ui_scale))
@@ -87,7 +87,7 @@ def draw_menu(
         surface.blit(opt_surf, opt_surf.get_rect(center=button_rect.center))
 
     # Side-by-side AI Difficulty, Score Target, and Series selectors
-    heading_y = round(win_h * 0.70)
+    heading_y = round(win_h * 0.72)
     pill_radius = max(3, round(6 * ui_scale))
 
     diff_rects = [difficulty_rects[name] for name in AI_DIFFICULTY_ORDER]
@@ -178,7 +178,7 @@ def draw_menu(
             surface.blit(pill_surf, pill_surf.get_rect(center=pill_rect.center))
 
     # Menu action hint + muted footer controls strip
-    menu_hint = "Enter: Select  •  1/2: Play  •  O: Sound  •  Esc: Quit"
+    menu_hint = "Enter: Select  •  1/2: Play  •  O: Sound  •  H: History  •  Esc: Quit"
     menu_hint_surf = label_font.render(menu_hint, True, COLOR_TEXT_DIM)
-    surface.blit(menu_hint_surf, menu_hint_surf.get_rect(center=(cx, round(win_h * 0.865))))
+    surface.blit(menu_hint_surf, menu_hint_surf.get_rect(center=(cx, round(win_h * 0.875))))
     draw_hint_strip(surface)
