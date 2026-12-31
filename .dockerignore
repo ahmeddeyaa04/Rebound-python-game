@@ -8,3 +8,5 @@ build
 dist
 docs
 .env
+*.md
+!README.md
