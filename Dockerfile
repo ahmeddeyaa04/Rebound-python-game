@@ -8,5 +8,5 @@ COPY requirements.txt requirements-dev.txt ./
 RUN pip install -r requirements.txt -r requirements-dev.txt
 COPY . .
 USER player
-CMD ["python", "-m", "pytest", "-v"]
+CMD ["python", "-m", "pytest", "-v", "-p", "no:cacheprovider", "-W", "ignore:'fc-list' is missing:UserWarning:pygame\\.sysfont", "-W", "ignore:The system font 'consolas' couldn't be found:UserWarning:pygame\\.sysfont"]
     
